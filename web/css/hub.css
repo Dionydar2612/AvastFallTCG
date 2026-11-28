@@ -298,3 +298,8 @@ button{font:inherit;color:var(--ink)}
 @keyframes rwglow{to{box-shadow:0 0 18px 3px rgba(255,194,14,.6)}}
 @media (max-width:860px){.rw-top{grid-template-columns:1fr}.rw-banner{padding:16px}.tier{flex-basis:140px}}
 @media (prefers-reduced-motion:reduce){.tier.ready .tcell{animation:none}}
+
+/* ---- Shop polish: โฟกัสคีย์บอร์ด · ปุ่ม "เหรียญไม่พอ" อ่านชัด · ปุ่มกดง่ายบนจอสัมผัส ---- */
+.qty button:focus-visible{outline:3px solid var(--teal);outline-offset:-3px}
+.item .btn.pri[disabled]{opacity:1;background:var(--soft);color:var(--ink2);border-style:dashed;box-shadow:none}
+@media (pointer:coarse),(max-width:560px){.qty button{width:40px;height:40px}.item .btn{min-height:40px}}
