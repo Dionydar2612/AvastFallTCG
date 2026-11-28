@@ -69,15 +69,45 @@
   function openDlg(html, onClose, upper) {
     var ov = $(upper ? 'ov2' : 'ov'); ov.innerHTML = '<div class="dlg" role="dialog" aria-modal="true"><button type="button" class="x" aria-label="ปิด">✕</button>' + html + '</div>'; ov.hidden = false;
     ov._close = onClose || null; document.body.style.overflow = 'hidden';
+    var op = document.activeElement, opBox = op && op.closest ? op.closest('[data-id]') : null;
+    ov._op = op; ov._opId = opBox ? opBox.dataset.id : null; ov._opAct = op && op.dataset ? (op.dataset.act || null) : null;
+    if ((!op || op === document.body) && S.buyFocus) { ov._op = null; ov._opId = S.buyFocus; ov._opAct = 'buy'; }   // ปุ่มซื้อถูก disable ระหว่างรอ โฟกัสจึงหลุดไป body
+    S.buyFocus = null;
+    var dl = ov.querySelector('.dlg'); nameDlg(dl, upper ? 'dlgT2' : 'dlgT1');
     ov.querySelector('.x').focus();
-    return ov.querySelector('.dlg');
+    return dl;
+  }
+  function nameDlg(dl, id) { var h = dl && dl.querySelector('h2'); if (h) { h.id = id; dl.setAttribute('aria-labelledby', id); } }
+  function restoreFocus(ov) {
+    var op = ov._op, id = ov._opId, act = ov._opAct; ov._op = ov._opId = ov._opAct = null;
+    if (op && op !== document.body && op.isConnected) { try { op.focus(); } catch (e) { } return; }
+    if (!id) return;
+    S.refocus = { id: id, act: act, until: Date.now() + 2500 };   // หน้าร้านถูกวาดใหม่หลายรอบหลังปิดหน้าต่าง → คืนโฟกัสหลังวาดเสร็จด้วย
+    applyRefocus();
+  }
+  function applyRefocus() {
+    var r = S.refocus; if (!r) return;
+    if (Date.now() > r.until) { S.refocus = null; return; }
+    var a = document.activeElement; if (a && a !== document.body && a.isConnected) return;   // ผู้ใช้ย้ายโฟกัสเองแล้ว ไม่แย่ง
+    var el = document.querySelector('[data-id="' + (window.CSS && CSS.escape ? CSS.escape(r.id) : r.id) + '"]' + (r.act ? ' [data-act="' + r.act + '"]' : ''));
+    if (el && !el.disabled) el.focus();
   }
   function closeDlg() {
     var ov = !$('ov2').hidden ? $('ov2') : $('ov'); if (ov.hidden) return;
     ov.hidden = true; ov.innerHTML = ''; if ($('ov').hidden && $('ov2').hidden) document.body.style.overflow = '';
     var f = ov._close; ov._close = null; if (f) f();
+    restoreFocus(ov);
   }
   ['ov', 'ov2'].forEach(function (id) { $(id).addEventListener('click', function (e) { if (e.target === $(id) || e.target.closest('.x')) { if (id === 'ov' && !$('ov2').hidden) return; closeDlg(); } }); });
+  ['ov', 'ov2'].forEach(function (id) {
+    $(id).addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      var f = [].slice.call($(id).querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled])')).filter(function (x) { return x.offsetParent !== null; });
+      if (!f.length) return; var a = f[0], z = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === a) { z.focus(); e.preventDefault(); }
+      else if (!e.shiftKey && document.activeElement === z) { a.focus(); e.preventDefault(); }
+    });
+  });
   addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDlg(); });
 
   function cardDetail(c) {
@@ -463,7 +493,7 @@
       (boxes.length ? '<h2>กล่องสุ่ม <small>ลุ้นรับการ์ดจากชุดที่กำหนด</small></h2><div class="shop">' + boxes.map(itemHtml).join('') + '</div>' : '') +
       (extras.length ? '<h2>Bundle &amp; โปรโมชั่น <small>รับการ์ดตามรายการที่กำหนด</small></h2><div class="shop">' + extras.map(itemHtml).join('') + '</div>' : '') +
       (!items.length ? '<div class="box empty">ยังไม่มีสินค้าวางขาย</div>' : '') + '</div>';
-    refreshBuyState(); startCycle();
+    refreshBuyState(); startCycle(); applyRefocus();
   }
   function renderShop() {
     if (S.shopItems) drawShop(S.shopItems);
@@ -477,7 +507,7 @@
   }
   function buy(id, btn) {
     var it = S.items && S.items[id]; var q = S.qty[id] || 1; if (!it) return;
-    btn.disabled = true; btn.textContent = 'กำลังซื้อ…';
+    btn.disabled = true; btn.textContent = 'กำลังซื้อ…'; S.buyFocus = id;
     api('POST', '/api/shop/buy', { itemId: id, qty: q }).then(function (res) {
       setCoins(res.coins); tell({ afOwned: 1 });
       return loadOwned(true).catch(function () { }).then(function () { reveal(res); });
@@ -537,14 +567,15 @@
   function revClass(c) { var r = String(c.rarity || 'C').toUpperCase(); return r === 'C' ? '' : r === 'R' ? 'rare' : 'srare'; }
   function reveal(res) {
     var packs = res.packs, i = 0, isPack = ['pack','special_pack','mystery_box'].indexOf(res.kind) >= 0;
+    var rlabel = function (c) { return c.name + ' · ' + String(c.rarity || 'C').toUpperCase() + (c.isNew ? ' · ใหม่' : '') + (c.qty > 1 ? ' · ×' + c.qty : ''); };
     function draw() {
       var list = packs[i], flipped = 0, last = i >= packs.length - 1;
       var dlg = $('ov').querySelector('.dlg') || openDlg('');
       dlg.innerHTML = '<button type="button" class="x" aria-label="ปิด">✕</button><div class="reveal-top"><h2 style="margin:0">' + (isPack ? '🎉 เปิดซอง' + (packs.length > 1 ? ' ' + (i + 1) + '/' + packs.length : '') : '🎁 ได้รับ ' + esc(res.item.name)) + '</h2><span class="grow"></span>' +
         (isPack ? '<button type="button" class="btn sm" data-r="all">พลิกทั้งหมด</button>' : '') + (isPack && !last ? '<button type="button" class="btn pri sm" data-r="next">ซองถัดไป ›</button>' : '<button type="button" class="btn sm" data-r="done">เสร็จสิ้น</button><button type="button" class="btn pri sm" data-r="deck">🃏 ไปจัดเด็ค ›</button>') + '</div>' +
         '<div class="reveal">' + list.map(function (c, n) {
-          return '<button type="button" class="rc ' + revClass(c) + (isPack ? '' : ' flip') + '" data-n="' + n + '" aria-label="' + (isPack ? 'พลิกการ์ด' : esc(c.name)) + '"><span class="b"><img src="' + BACK + '" alt=""></span><span class="f">' + pic(c) + (c.isNew ? '<span class="new">NEW</span>' : '') + (c.qty > 1 ? '<span class="qq">×' + c.qty + '</span>' : '') + '</span></button>';
-        }).join('') + '</div><p class="mut center" id="rvInfo" style="margin:12px 0 0">' + (isPack ? 'แตะการ์ดเพื่อพลิก' : 'ใบที่มี “NEW” คือการ์ดใหม่ของคุณ · การ์ดเหล่านี้ใช้จัดเด็คที่ Decks ได้ทันที') + '</p>';
+          return '<button type="button" class="rc ' + revClass(c) + (isPack ? '' : ' flip') + '" data-n="' + n + '" aria-label="' + (isPack ? 'พลิกการ์ดใบที่ ' + (n + 1) : esc(c.name)) + '"><span class="b"><img src="' + BACK + '" alt=""></span><span class="f">' + pic(c) + (c.isNew ? '<span class="new">NEW</span>' : '') + (c.qty > 1 ? '<span class="qq">×' + c.qty + '</span>' : '') + '</span></button>';
+        }).join('') + '</div><p class="mut center" id="rvInfo" aria-live="polite" style="margin:12px 0 0">' + (isPack ? 'แตะการ์ดเพื่อพลิก' : 'ใบที่มี “NEW” คือการ์ดใหม่ของคุณ · การ์ดเหล่านี้ใช้จัดเด็คที่ Decks ได้ทันที') + '</p>';
       var info = function () {
         if (!isPack) return;
         var nw = list.filter(function (c) { return c.isNew; }).length;
@@ -553,14 +584,16 @@
       dlg.onclick = function (e) {
         if (e.target.closest('.x')) { closeDlg(); return; }
         var rc = e.target.closest('.rc'), act = e.target.closest('[data-r]');
-        if (rc && isPack) { if (!rc.classList.contains('flip')) { rc.classList.add('flip'); flipped++; info(); } else cardDetail(list[+rc.dataset.n]); }
+        if (rc && isPack) { if (!rc.classList.contains('flip')) { rc.classList.add('flip'); rc.setAttribute('aria-label', rlabel(list[+rc.dataset.n])); flipped++; info(); } else cardDetail(list[+rc.dataset.n]); }
         else if (rc) cardDetail(list[+rc.dataset.n]);
         if (!act) return;
-        if (act.dataset.r === 'all') { dlg.querySelectorAll('.rc').forEach(function (x) { x.classList.add('flip'); }); flipped = list.length; info(); }
+        if (act.dataset.r === 'all') { dlg.querySelectorAll('.rc').forEach(function (x) { x.classList.add('flip'); x.setAttribute('aria-label', rlabel(list[+x.dataset.n])); }); flipped = list.length; info(); }
         if (act.dataset.r === 'next') { i++; draw(); }
         if (act.dataset.r === 'done') closeDlg();
         if (act.dataset.r === 'deck') { closeDlg(); go('decks'); }
       };
+      dlg.setAttribute('aria-label', isPack ? 'เปิดซอง' : 'ได้รับสินค้า'); dlg.removeAttribute('aria-labelledby');
+      var f0 = dlg.querySelector('.rc'); if (f0) f0.focus();      // dlg.innerHTML ถูกแทนที่ → โฟกัสเดิมหาย: ย้ายไปการ์ดใบแรก
     }
     openDlg('', function () { if (S.view === 'shop') show('shop'); });
     draw();
