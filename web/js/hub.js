@@ -422,7 +422,7 @@
     var have = (S.cards || []).filter(function (c) { return c.deck.toLowerCase() === it.set.toLowerCase() && /^[A-Za-z0-9]+-\d+$/.test(c.id) && S.own[c.id] > 0; }).length;
     return '<article class="box item" data-id="' + esc(it.id) + '">' + art +
       '<div class="body"><h3 class="lnk" data-info="1">' + esc(it.name) + '</h3><div class="desc">' + esc(it.description) + '</div><div class="mut own">สะสมจากชุดนี้แล้ว ' + have + ' / ' + (it.cardCount || 0) + ' แบบ</div><button type="button" class="btn sm info" data-info="1">🔍 ดูของในสินค้า</button><div class="buy"><span class="price"><i class="cn"></i> <span data-total>' + fmt(it.price * q) + '</span></span>' +
-      '<span class="qty"><button type="button" data-act="dec" aria-label="ลด">−</button><span data-q>' + q + '</span><button type="button" data-act="inc" aria-label="เพิ่ม">+</button></span>' +
+      '<span class="qty"><button type="button" data-act="dec" aria-label="ลด">−</button><span data-q aria-live="polite">' + q + '</span><button type="button" data-act="inc" aria-label="เพิ่ม">+</button></span>' +
       '<button type="button" class="btn pri" data-act="buy">ซื้อ</button></div></div></article>';
   }
 
@@ -477,7 +477,7 @@
   }
   function buy(id, btn) {
     var it = S.items && S.items[id]; var q = S.qty[id] || 1; if (!it) return;
-    btn.disabled = true;
+    btn.disabled = true; btn.textContent = 'กำลังซื้อ…';
     api('POST', '/api/shop/buy', { itemId: id, qty: q }).then(function (res) {
       setCoins(res.coins); tell({ afOwned: 1 });
       return loadOwned(true).catch(function () { }).then(function () { reveal(res); });
