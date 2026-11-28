@@ -54,7 +54,18 @@
   var me = $('siteMe'), menu = $('siteMenu');
   var openMenu = function (o) { menu.hidden = !o; me.setAttribute('aria-expanded', String(o)); if (o) { var f = menu.querySelector('button,a:not([hidden])'); if (f) f.focus(); } };
   me.addEventListener('click', function (e) { e.stopPropagation(); openMenu(menu.hidden); });
-  menu.addEventListener('click', function () { openMenu(false); });
+  menu.addEventListener('click', function () { openMenu(false); me.focus(); });
+  me.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown') { e.preventDefault(); openMenu(true); } });
+  menu.addEventListener('keydown', function (e) {
+    var it = [].slice.call(menu.querySelectorAll('[role="menuitem"]')), i = it.indexOf(document.activeElement), k = e.key;
+    if (!it.length) return;
+    if (k === 'ArrowDown') it[(i + 1) % it.length].focus();
+    else if (k === 'ArrowUp') it[(i - 1 + it.length) % it.length].focus();
+    else if (k === 'Home') it[0].focus();
+    else if (k === 'End') it[it.length - 1].focus();
+    else { if (k === 'Tab') { openMenu(false); me.focus(); } return; }
+    e.preventDefault();
+  });
   document.addEventListener('click', function (e) { if (!menu.hidden && !e.target.closest('#siteUser')) openMenu(false); });
   addEventListener('keydown', function (e) { if (e.key === 'Escape' && !menu.hidden) { openMenu(false); me.focus(); } });
   $('siteOut').addEventListener('click', function () { if (window.AF) window.AF.logout(); else location.href = '/'; });
@@ -136,12 +147,23 @@
   /* ---------- หน้าต่างแจ้งเตือน (Update Note) · ข้อเสนอแนะ ---------- */
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; }); };
   var pEl = null;
-  function closePanel() { if (!pEl) return; pEl.remove(); pEl = null; document.body.style.overflow = ''; }
+  var opener = null;
+  function closePanel(keep) {
+    if (!pEl) return; pEl.remove(); pEl = null; document.body.style.overflow = '';
+    if (!keep) { if (opener && opener.isConnected) { try { opener.focus(); } catch (e) { } } opener = null; }
+  }
   function shell(title, html) {
-    closePanel();
+    var op = pEl ? opener : document.activeElement; closePanel(true); opener = op;
     var ov = document.createElement('div'); ov.className = 'af-ov';
     ov.innerHTML = '<div class="af-dlg" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><button type="button" class="af-x" aria-label="ปิด">✕</button><h2>' + esc(title) + '</h2><div class="af-body">' + html + '</div></div>';
     ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('.af-x') || e.target.closest('[data-pclose]')) closePanel(); });
+    ov.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      var f = [].slice.call(ov.querySelectorAll('button:not([disabled]),input:not([disabled]):not([tabindex="-1"]),select:not([disabled]),textarea:not([disabled]),a[href]')).filter(function (x) { return x.offsetParent !== null; });
+      if (!f.length) return; var a = f[0], z = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === a) { z.focus(); e.preventDefault(); }
+      else if (!e.shiftKey && document.activeElement === z) { a.focus(); e.preventDefault(); }
+    });
     document.body.appendChild(ov); pEl = ov; document.body.style.overflow = 'hidden';
     ov.querySelector('.af-x').focus();
     return ov.querySelector('.af-body');
@@ -173,7 +195,7 @@
       '<label class="af-fl">ชื่อ (ไม่ใส่ก็ได้)<input data-f="name" type="text" maxlength="60"></label>' +
       '<label class="af-fl">ช่องทางติดต่อกลับ (ไม่ใส่ก็ได้)<input data-f="contact" type="text" maxlength="100" placeholder="อีเมล / ไอดีโซเชียล"></label>' +
       '<input data-f="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;opacity:0;height:0">' +
-      '<div class="af-err" data-f-msg hidden></div>' +
+      '<div class="af-err" data-f-msg role="alert" hidden></div>' +
       '<div class="af-acts"><button type="button" class="af-btn" data-pclose>ยกเลิก</button><button type="button" class="af-btn pri" data-f-send>ส่งข้อเสนอแนะ</button></div>');
     var q = function (k) { return body.querySelector('[data-f="' + k + '"]'); }, msg = body.querySelector('[data-f-msg]'), send = body.querySelector('[data-f-send]');
     q('text').focus();
@@ -225,9 +247,9 @@
 
   btns.forEach(function (b) { b.addEventListener('click', function () { go(b.dataset.tab); }); });
   sw.addEventListener('keydown', function (e) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) < 0) return;
     var i = ORDER.indexOf(navOf(cur));
-    var t = ORDER[Math.min(ORDER.length - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1)))];
+    var t = e.key === 'Home' ? ORDER[0] : e.key === 'End' ? ORDER[ORDER.length - 1] : ORDER[Math.min(ORDER.length - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1)))];
     go(t); btns.filter(function (b) { return b.dataset.tab === t; })[0].focus(); e.preventDefault();
   });
   document.addEventListener('click', function (e) {
