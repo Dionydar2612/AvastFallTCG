@@ -303,3 +303,4 @@ button{font:inherit;color:var(--ink)}
 .qty button:focus-visible{outline:3px solid var(--teal);outline-offset:-3px}
 .item .btn.pri[disabled]{opacity:1;background:var(--soft);color:var(--ink2);border-style:dashed;box-shadow:none}
 @media (pointer:coarse),(max-width:560px){.qty button{width:40px;height:40px}.item .btn{min-height:40px}}
+.rc:focus-visible,.dlg .x:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
