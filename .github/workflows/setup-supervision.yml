@@ -85,6 +85,16 @@ jobs:
           psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/shop-admin-migration.sql
           psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/supervision-migration.sql
 
+      - name: Verify Supervision script
+        run: |
+          echo "Checking npm script..."
+          npm pkg get scripts.supervision:set-password
+
+          echo "Checking JavaScript file..."
+          test -f scripts/set-supervision-password.js
+
+          echo "Supervision files verified."
+
       - name: Set Supervision password
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
