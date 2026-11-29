@@ -18,6 +18,7 @@ const updates = require("./lib/updates");
 const systemControl = require("./lib/system-control");
 const playtest = require("./lib/playtest");
 const log = require("./lib/log");
+const metrics = require("./lib/metrics");
 const presence = require("./lib/presence");
 const S = store.state; // แคชของฐานข้อมูลการ์ด (แก้ผ่าน /admin แล้วมีผลทันที)
 
@@ -27,11 +28,23 @@ const kwOf = (c) => (c.effects || []).map((e) => e.keyword.split(" ")[0]).filter
 
 const app = express();
 app.set("trust proxy", 1);
+app.use(metrics.middleware);
 app.use(log.accessLog);                         // access log 1 บรรทัด JSON ต่อคำขอ (ข้าม static / health / presence)
 // เส้นทางของเกม (feedback / ห้องออนไลน์ SSE) ต้องมาก่อน compression และ express.json — ต้องล็อกอินก่อนใช้ (ยกเว้นหน้าอ่านข้อเสนอแนะของแอดมินที่ใช้ ADMIN_KEY เดิม)
 app.use((req, res, next) => {
   if (req.path === "/api/feedback" || req.path.startsWith("/api/room/")) return auth.requireAuth(req, res, next);
   next();
+});
+// Maintenance gate for Playtest routes (they are mounted before the JSON API router).
+app.use(async (req, res, next) => {
+  const p = req.path;
+  if (!p.startsWith("/api/room/") && p !== "/api/feedback") return next();
+  try {
+    const m = (await systemControl.get()).maintenance || {};
+    const service = m.global ? "global" : p.startsWith("/api/room/") && m.matchmaking ? "matchmaking" : null;
+    if (service) return res.status(503).json({ error: "maintenance", service, message: (await systemControl.get()).messages?.[service] || "ระบบกำลังปิดปรับปรุงชั่วคราว" });
+    next();
+  } catch { return res.status(503).json({ error: "maintenance_status_unavailable", message: "ไม่สามารถตรวจสอบสถานะระบบได้ชั่วคราว" }); }
 });
 app.use(playtest.middleware);
 app.use(compression());
@@ -58,7 +71,10 @@ const guestLogin = (_req, res) => res.type("html").send(readTxt("web/login.html"
 const guestBounce = (_req, res) => res.redirect(302, "/");
 app.get(["/", "/index.html"], async (req, res, next) => { try { const m=(await systemControl.get()).maintenance||{}; if(m.global||m.game) return res.status(503).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ปิดปรับปรุง</title><main style="font:16px sans-serif;max-width:600px;margin:15vh auto;padding:24px"><h1>กำลังปิดปรับปรุงระบบ</h1><p>${String((await systemControl.get()).messages?.[m.global?"global":"game"]||"AvastFall TCG จะกลับมาให้บริการเร็ว ๆ นี้").replace(/[<&>]/g, "")}</p><p><a href="/admin">Admin</a></p></main>`); return page("web/index.html", guestLogin)(req,res,next); } catch(e){ next(e); } });
 app.get(["/hub.html"], async (req, res, next) => { try { const m=(await systemControl.get()).maintenance||{}; if(m.global||m.game) return res.status(503).type("html").send("<!doctype html><meta charset=\"utf-8\"><h1>กำลังปิดปรับปรุงระบบ</h1><p>กรุณากลับมาใหม่ภายหลัง</p><a href=\"/admin\">Admin</a>"); return page("web/hub.html", guestBounce)(req,res,next); } catch(e){ next(e); } });
-app.get(["/cards", "/cards/", "/cards/index.html"], page("public/index.html", guestBounce));
+app.get(["/packs.html"], async (req, res, next) => { try { const m=(await systemControl.get()).maintenance||{}; if(m.global||m.game) return res.status(503).type("html").send("<!doctype html><meta charset=\"utf-8\"><h1>กำลังปิดปรับปรุงระบบ</h1><p>กรุณากลับมาใหม่ภายหลัง</p><a href=\"/admin\">Admin</a>"); return res.sendFile(path.join(__dirname, "web", "packs.html")); } catch { return res.status(503).send("Maintenance status unavailable"); } });
+app.get(["/cards", "/cards/", "/cards/index.html"], async (req, res, next) => {
+  try { const c = await systemControl.get(); const m = c.maintenance || {}; if (m.global || m.cards) return res.status(503).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ปิดปรับปรุง</title><main style="font:16px sans-serif;max-width:600px;margin:15vh auto;padding:24px"><h1>Card List / Deckbuilder ปิดปรับปรุง</h1><p>${String(c.messages?.[m.global?"global":"cards"] || "กรุณากลับมาใหม่ภายหลัง").replace(/[<&>]/g, "")}</p><a href="/admin">Admin</a></main>`); return page("public/index.html", guestBounce)(req,res,next); } catch { return res.status(503).send("Maintenance status unavailable"); }
+});
 
 // ---------- รูป + หน้าเว็บ ----------
 app.use("/images", express.static(store.imgDir, { maxAge: "1d", setHeaders: (r) => r.setHeader("Access-Control-Allow-Origin", "*") }));
@@ -75,18 +91,27 @@ api.use(rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyH
 api.use((req, res, next) => { res.set("Cache-Control", /^\/(me|shop)/.test(req.path) ? "no-store" : "private, max-age=60"); next(); });
 api.get("/health", (_req, res) => res.status(supa.startupError ? 503 : 200).json({ ok: !supa.startupError, cards: S.cards.length, supabase: supa.enabled, error: supa.startupError || undefined }));
 api.get("/system/status", async (_req, res) => { try { const c = await systemControl.get(); res.set("Cache-Control", "no-store").json({ maintenance: c.maintenance, messages: c.messages, updated_at: c.updated_at }); } catch (e) { res.status(503).json({ error: "system_status_unavailable" }); } });
-api.get("/announcements", async (_req, res) => { try { const rows = supa.must(await supa.db.from("system_announcements").select("id,title,body,kind,pinned,publish_at,expires_at").eq("status", "published").order("pinned", { ascending: false }).order("publish_at", { ascending: false }), "announcements"); const now=Date.now(); res.json({ data: rows.filter(x => (!x.publish_at || new Date(x.publish_at).getTime() <= now) && (!x.expires_at || new Date(x.expires_at).getTime() > now)) }); } catch { res.json({ data: [] }); } });
+api.get("/announcements", async (_req, res) => { try { const rows = supa.must(await supa.db.from("system_announcements").select("id,title,body,kind,pinned,publish_at,expires_at").in("status", ["published", "scheduled"]).order("pinned", { ascending: false }).order("publish_at", { ascending: false }), "announcements"); const now=Date.now(); res.json({ data: rows.filter(x => (!x.publish_at || new Date(x.publish_at).getTime() <= now) && (!x.expires_at || new Date(x.expires_at).getTime() > now)) }); } catch { res.json({ data: [] }); } });
 api.get("/docs", (_req, res) => res.sendFile(path.join(__dirname, "public", "docs.html")));
-// Service gates: Admin and health endpoints remain available during maintenance.
+// Service gates: classify each service independently. Admin/Auth/health remain available.
 api.use(async (req, res, next) => {
+  const p = req.path;
+  const safe = ["/health", "/docs", "/system/status", "/announcements"].includes(p);
+  if (safe) return next();
   try {
-    const m = (await systemControl.get()).maintenance || {};
-    const path_ = req.path;
-    const safeDuringMaintenance = ["/health", "/docs", "/system/status", "/announcements"].includes(path_);
-    const service = m.global ? "global" : (m.game && !safeDuringMaintenance) ? "game" : path_.startsWith("/shop") ? "shop" : path_.startsWith("/room") || path_.startsWith("/match") ? "matchmaking" : path_.startsWith("/cards") || path_.startsWith("/decks") || path_.startsWith("/elements") ? "cards" : null;
-    if (service && m[service]) return res.status(503).json({ error: "maintenance", service, message: (await systemControl.get()).messages?.[service] || "ระบบกำลังปิดปรับปรุงชั่วคราว" });
+    const c = await systemControl.get(), m = c.maintenance || {};
+    let service = null;
+    if (m.global) service = "global";
+    else if (/^\/shop(?:\/|$)/.test(p) && m.shop) service = "shop";
+    else if (/^\/(?:room|match)(?:\/|$)/.test(p) && m.matchmaking) service = "matchmaking";
+    else if (/^\/(?:cards|decks|elements|filters)(?:\/|$)/.test(p) && m.cards) service = "cards";
+    else if (/^\/me\/(?:daily|rank\/claim|collection|decks)(?:\/|$)/.test(p) && m.game) service = "game";
+    if (service) return res.status(503).json({ error: "maintenance", service, message: c.messages?.[service] || "ระบบกำลังปิดปรับปรุงชั่วคราว" });
     next();
-  } catch (e) { next(); }
+  } catch (e) {
+    // Fail closed for service endpoints: do not silently let requests through if maintenance state cannot be verified.
+    return res.status(503).json({ error: "maintenance_status_unavailable", message: "ไม่สามารถตรวจสอบสถานะบริการได้ชั่วคราว" });
+  }
 });
 api.use(auth.requireAuth);                     // ตั้งแต่ตรงนี้ลงไปต้องล็อกอิน
 api.use(auth.sameOrigin);
@@ -98,7 +123,7 @@ api.post("/presence", async (req, res) => {
 });
 api.use(me.router);                            // /api/me · /api/me/daily · /api/me/decks · /api/me/collection · /api/shop
 
-const withImageUrl = (req) => (c) => (c.image ? { ...c, imageUrl: `${req.protocol}://${req.get("host")}${c.image}` } : c);
+const withImageUrl = (req) => (c) => (c.image ? { ...c, imageUrl: /^https?:\/\//i.test(c.image) ? c.image : `${req.protocol}://${req.get("host")}${c.image}` } : c);
 
 
 // GET /api/cards?deck=SD01&type=Unit&element=ทอง&rarity=C&rotation=A&keyword=AUTO
@@ -197,7 +222,7 @@ api.get("/updates", async (_req, res) => {
   let announcements = [];
   if (supa.enabled) {
     try {
-      const rows = supa.must(await supa.db.from("system_announcements").select("id,title,body,kind,pinned,publish_at,expires_at").eq("status", "published").order("pinned", { ascending: false }).order("publish_at", { ascending: false }), "announcements");
+      const rows = supa.must(await supa.db.from("system_announcements").select("id,title,body,kind,pinned,publish_at,expires_at").in("status", ["published", "scheduled"]).order("pinned", { ascending: false }).order("publish_at", { ascending: false }), "announcements");
       const now = Date.now();
       announcements = rows.filter(x => (!x.publish_at || new Date(x.publish_at).getTime() <= now) && (!x.expires_at || new Date(x.expires_at).getTime() > now)).map(x => ({ id: x.id, date: x.publish_at ? new Date(x.publish_at).toISOString().slice(0,10) : new Date().toISOString().slice(0,10), title: x.title, items: [x.body], kind: x.kind, pinned: x.pinned }));
     } catch (e) { /* migration not installed yet: legacy Update Notes remain available */ }

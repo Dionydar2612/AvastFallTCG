@@ -141,6 +141,7 @@ button.rar{border-color:#1b4aa8;color:#1b4aa8}
       <button data-t="notes"><span class="ic">📣</span>Update Note</button>
       <button data-t="logs"><span class="ic">🧾</span>บันทึกกิจกรรม</button>
       <button data-t="backups"><span class="ic">💾</span>สำรอง / กู้คืน</button>
+      <button data-t="supervision"><span class="ic">🛡</span>Supervision</button>
     </nav>
     <div class="foot"><b id="whoami"></b><span>แอดมิน</span><br><a href="/">← กลับไปเล่น</a><button id="logout">ออกจากระบบ</button></div>
   </aside>
@@ -319,6 +320,37 @@ button.rar{border-color:#1b4aa8;color:#1b4aa8}
     <p class="mut">ระบบสำรองอัตโนมัติก่อนการแก้ไขทุกครั้ง (เก็บ 30 ครั้งล่าสุด) · กู้คืนจะสำรองสถานะปัจจุบันไว้ให้ด้วย</p>
     <table class="tbl"><thead><tr><th>เวลา</th><th>สาเหตุ</th><th>การ์ด</th><th>เด็ค</th><th></th></tr></thead><tbody id="bakRows"></tbody></table>
   </section>
+
+  <section id="t-supervision" class="box" hidden>
+    <div class="pagehead"><h1>🛡 Supervision Center</h1><p>ศูนย์ควบคุมระดับสูงสำหรับระบบ, Migration, Maintenance และ Snapshot</p></div>
+    <div id="sv-lockbox" class="box">
+      <h2>🔐 ยืนยันตัวตน Supervision</h2>
+      <p id="sv-lock-info" class="mut">ต้องใช้รหัสผ่าน Supervision แยกจากรหัสผ่านบัญชี Admin เพื่อเปิดคำสั่งระดับสูง</p>
+      <div class="row"><input id="sv-password" type="password" autocomplete="current-password" placeholder="รหัสผ่าน Supervision" style="flex:1;min-width:220px"><button id="sv-unlock" class="pri" type="button">ปลดล็อก 30 นาที</button></div>
+      <div id="sv-lock-msg" role="alert"></div>
+    </div>
+    <div id="sv-workspace" hidden>
+      <div class="row" style="justify-content:space-between"><span class="st-ok">● Supervision unlocked</span><button id="sv-lock" type="button">ล็อกทันที</button></div>
+      <div class="cards4" id="sv-metrics"></div>
+      <div class="box"><div class="row" style="justify-content:space-between"><h2>สถานะระบบ</h2><button id="sv-refresh" type="button">รีเฟรช</button></div><div id="sv-health" class="mut">กำลังโหลด…</div></div>
+      <div class="box"><h2>Maintenance Control</h2><p class="mut">คำสั่งเหล่านี้มีผลกับผู้เล่นทันที ส่วน Admin และ Health Check ต้องยังเข้าใช้งานได้</p>
+        <div class="map" id="sv-maintenance">
+          <label><span><input type="checkbox" id="sv-m-game"> ปิดระบบเกม</span><input id="sv-msg-game" placeholder="ข้อความแจ้งผู้เล่น"></label>
+          <label><span><input type="checkbox" id="sv-m-matchmaking"> ปิด Matchmaking</span><input id="sv-msg-matchmaking" placeholder="ข้อความแจ้งผู้เล่น"></label>
+          <label><span><input type="checkbox" id="sv-m-shop"> ปิดร้านค้า</span><input id="sv-msg-shop" placeholder="ข้อความแจ้งผู้เล่น"></label>
+          <label><span><input type="checkbox" id="sv-m-cards"> ปิด Card List / Deckbuilder</span><input id="sv-msg-cards" placeholder="ข้อความแจ้งผู้เล่น"></label>
+          <label><span><input type="checkbox" id="sv-m-global"> ปิดบริการผู้เล่นทั้งหมด</span><input id="sv-msg-global" placeholder="ข้อความแจ้งผู้เล่น"></label>
+        </div><div class="row"><button id="sv-save-maint" class="pri" type="button">บันทึก Maintenance</button><span id="sv-maint-msg" class="mut"></span></div>
+      </div>
+      <div class="box"><h2>News & Announcements</h2><p class="mut">ประกาศจะเผยแพร่เมื่อถึงเวลา publish_at โดยไม่ต้องมี Worker ทำงานค้างอยู่</p>
+        <input id="sv-ann-id" type="hidden"><div class="map"><label>หัวข้อ<input id="sv-ann-title" maxlength="140"></label><label>ประเภท<select id="sv-ann-kind"><option value="news">ข่าวสาร</option><option value="patch">Patch Note</option><option value="warning">คำเตือน</option><option value="maintenance">Maintenance</option><option value="emergency">ฉุกเฉิน</option></select></label><label>สถานะ<select id="sv-ann-status"><option value="draft">Draft</option><option value="scheduled">Scheduled</option><option value="published">Published</option></select></label><label>เผยแพร่เมื่อ<input id="sv-ann-publish" type="datetime-local"></label><label>หมดอายุเมื่อ<input id="sv-ann-expires" type="datetime-local"></label></div>
+        <label style="display:block;margin:8px 0">รายละเอียด<textarea id="sv-ann-body" rows="3" maxlength="5000"></textarea></label><label class="chk"><input id="sv-ann-pinned" type="checkbox"> ปักหมุด</label><div class="row"><button id="sv-ann-save" class="pri" type="button">บันทึกประกาศ</button><button id="sv-ann-reset" type="button">ล้างฟอร์ม</button><span id="sv-ann-msg" class="mut"></span></div><div id="sv-ann-list"></div>
+      </div>
+      <div class="box"><div class="row" style="justify-content:space-between"><h2>Database Migration Registry</h2><span id="sv-mig-state" class="mut"></span></div><p class="mut">แสดง Migration ที่ถูกบันทึกว่ารันแล้วเท่านั้น ระบบนี้ไม่รัน SQL อัตโนมัติ และไม่แก้ Schema ให้เอง</p><div id="sv-migrations" class="mut">กำลังโหลด…</div></div>
+      <div class="box"><h2>Manual Snapshot Generator</h2><p class="mut">อ่านข้อมูลล่าสุดโดยตรงจาก Supabase แล้วดาวน์โหลด snapshot.js ไม่เขียนไฟล์ลง Vercel หรือ Server filesystem</p><div class="row"><button id="sv-snapshot" class="pri" type="button">สร้างและดาวน์โหลด Snapshot</button><span id="sv-snapshot-msg" class="mut"></span></div><div id="sv-snapshots" class="mut"></div></div>
+      <div class="box"><h2>Database Export</h2><p class="mut">ดาวน์โหลดข้อมูลจากตารางเกมที่รองรับใน Supabase เป็น JSON เพื่อเก็บสำรองภายนอก ต้องปลดล็อก Supervision ก่อนทุกครั้ง</p><p class="msg warn">ไฟล์นี้ไม่รวมข้อมูลรับรองตัวตนใน auth.users และไม่รวม Binary รูปภาพ (มีเพียง Manifest) จึงยังไม่ใช่ Full Disaster-Recovery Backup</p><button id="sv-db-export" type="button">ดาวน์โหลด Database Export</button><span id="sv-db-export-msg" class="mut"></span></div>
+    </div>
+  </section>
   </div>
 </div>
 
@@ -385,10 +417,47 @@ async function api(path,opts={}){
   const r=await fetch("/admin/api"+path,opts);
   if(r.status===401&&path!=="/login"){showLogin();throw new Error("หมดเวลาเข้าสู่ระบบ");}
   const j=await r.json().catch(()=>({}));
-  if(!r.ok&&!j.errors)throw new Error(j.error||("ผิดพลาด "+r.status));
+  if(!r.ok&&!j.errors)throw new Error(j.message||j.error||("ผิดพลาด "+r.status));
   return j;
 }
 const jpost=(p,b)=>api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+
+/* ---------- Supervision Center ---------- */
+let svState=null;
+async function loadSupervision(){
+  try{
+    const j=await api("/supervision/status");svState=j;
+    show($("sv-lockbox"),!j.unlocked);show($("sv-workspace"),!!j.unlocked);
+    if(!j.supervision_storage_available){$("sv-lock-info").textContent="ยังไม่ได้ติดตั้งตาราง Supervision กรุณารัน supabase/supervision-migration.sql ก่อน";$("sv-unlock").disabled=true;}
+    else if(!j.configured){$("sv-lock-info").textContent="ยังไม่ได้ตั้งรหัสผ่าน Supervision ในฐานข้อมูล ให้ผู้ดูแลตั้งค่าผ่านคำสั่ง npm run supervision:set-password ก่อน";$("sv-unlock").disabled=true;}
+    else {$("sv-lock-info").textContent="ใช้รหัสผ่านเฉพาะที่เก็บเป็น Hash ใน Supabase · เมื่อปลดล็อกแล้วจะหมดอายุภายใน 30 นาที";$("sv-unlock").disabled=false;}
+    if(!j.unlocked)return;
+    const fmt=b=>{if(!b)return "—";const u=b/1024/1024;return u.toFixed(1)+" MB"};
+    const m=j.service||{};
+    const hm=m.http_metrics||{};
+    $("sv-metrics").innerHTML=[["Uptime",Math.floor((m.uptime_seconds||0)/3600)+" ชม."],["Node.js",m.node||"—"],["Database",m.database?.connected?"Connected":"Unavailable"],["DB Latency",m.database?.latency_ms==null?"—":m.database.latency_ms+" ms"],["Memory",fmt(m.memory?.rss_bytes)],["Online Players",m.online_players??"—"],["HTTP Requests / 5m",hm.requests??0],["API 5xx Error Rate",(hm.error_rate_percent??0)+"%"],["Avg API Latency",hm.avg_latency_ms==null?"—":hm.avg_latency_ms+" ms"],["Active Cards",m.cards?.active??"—"],["Archived Cards",m.cards?.archived??"—"]].map(([a,b])=>`<div class="stat"><span>${esc(a)}</span><b style="font-size:1.25rem">${esc(b)}</b></div>`).join("");
+    $("sv-health").innerHTML=`<p>Environment: <b>${esc(m.environment||"—")}</b> · Database: <b class="${m.database?.connected?"st-ok":"st-bad"}">${m.database?.connected?"Connected":"Unavailable"}</b></p><p>Heap: ${esc(fmt(m.memory?.heap_used_bytes))} / ${esc(fmt(m.memory?.heap_total_bytes))} · RSS: ${esc(fmt(m.memory?.rss_bytes))}</p><p>Playtest rooms: ${esc(m.playtest?.active_rooms??0)} active / ${esc(m.playtest?.rooms_total??0)} total · Matchmaking queue: ${esc(m.playtest?.matchmaking_queue_players??0)} players</p><p>HTTP metrics are per-instance rolling 5-minute samples · CPU time: user ${esc(m.cpu_time_ms?.user??0)} ms / system ${esc(m.cpu_time_ms?.system??0)} ms</p><p>Top routes: ${(hm.top_routes||[]).map(x=>`${esc(x.route)} (${esc(x.count)} req / ${esc(x.errors)} errors)`).join(" · ")||"ยังไม่มีข้อมูล"}</p><p>Maintenance: ${Object.entries(j.maintenance||{}).map(([k,v])=>`${esc(k)}=${v?"ON":"OFF"}`).join(" · ")}</p>`;
+    for(const k of ["game","matchmaking","shop","cards","global"]){$("sv-m-"+k).checked=!!j.maintenance?.[k];$("sv-msg-"+k).value=j.messages?.[k]||"";}
+    $("sv-mig-state").textContent=j.migration_registry_available?`${j.migrations.length} รายการที่ลงทะเบียน`:"ยังไม่ติดตั้ง Migration Registry";
+    try { const cat=await api("/supervision/migration-catalog"); $("sv-migrations").innerHTML=`<table class="tbl"><thead><tr><th>ไฟล์</th><th>สถานะ</th><th>Checksum</th><th>คำสั่ง</th></tr></thead><tbody>${cat.data.map(x=>`<tr><td><code>${esc(x.file)}</code></td><td class="${x.applied?(x.checksum_matches?"st-ok":"st-bad"):"mut"}">${x.applied?(x.checksum_matches===false?"Checksum changed":"Applied"):"Pending / ยังไม่ลงทะเบียน"}</td><td><code>${esc(x.checksum.slice(0,16))}…</code></td><td>${x.applied?"—":`<button data-sv-mark="${esc(x.file)}" type="button">ยืนยันว่ารันแล้ว</button>`}</td></tr>`).join("")}</tbody></table>`; } catch(e) { $("sv-migrations").innerHTML=`<div class="msg warn">${esc(e.message)} · ตรวจสอบว่ารัน supervision-migration.sql แล้ว</div>`; }
+    await loadAnnouncements();
+    $("sv-snapshots").innerHTML=j.snapshots?.length?`<h3>ประวัติ Snapshot ล่าสุด</h3><table class="tbl"><thead><tr><th>เวลา</th><th>Cards</th><th>Decks</th><th>SHA-256</th></tr></thead><tbody>${j.snapshots.map(x=>`<tr><td>${esc(new Date(x.generated_at).toLocaleString("th-TH"))}</td><td>${esc(x.card_count)}</td><td>${esc(x.deck_count)}</td><td><code>${esc(x.sha256)}</code></td></tr>`).join("")}</tbody></table>`:"ยังไม่มีประวัติ Snapshot";
+  }catch(e){show($("sv-lockbox"));show($("sv-workspace"),false);$("sv-lock-msg").innerHTML=`<div class="msg bad">${esc(e.message)}</div>`;}
+}
+$("sv-unlock").onclick=async()=>{const p=$("sv-password").value;if(!p){$("sv-lock-msg").textContent="กรุณากรอกรหัสผ่าน";return;}try{await jpost("/supervision/unlock",{password:p});$("sv-password").value="";$("sv-lock-msg").textContent="";await loadSupervision();}catch(e){$("sv-lock-msg").innerHTML=`<div class="msg bad">${esc(e.message)}</div>`;}};
+$("sv-lock").onclick=async()=>{try{await jpost("/supervision/lock",{});await loadSupervision();}catch(e){alert(e.message)}};
+$("sv-refresh").onclick=loadSupervision;
+$("sv-save-maint").onclick=async()=>{const maintenance={},messages={};for(const k of ["game","matchmaking","shop","cards","global"]){maintenance[k]=$("sv-m-"+k).checked;messages[k]=$("sv-msg-"+k).value;}try{await api("/system/maintenance",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({maintenance,messages})});$("sv-maint-msg").textContent="บันทึกแล้ว";await loadSupervision();}catch(e){$("sv-maint-msg").textContent=e.message;}};
+$("sv-db-export").onclick=async()=>{if(!confirm("ไฟล์นี้มีข้อมูลบัญชีผู้เล่น อีเมล ยอดเหรียญ และประวัติการซื้อ เก็บรักษาอย่างปลอดภัย ต้องการดาวน์โหลดหรือไม่?"))return;const b=$("sv-db-export");b.disabled=true;$("sv-db-export-msg").textContent="กำลังรวบรวมข้อมูลจาก Supabase…";try{const r=await fetch("/admin/api/supervision/backup/export",{credentials:"same-origin"});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||`HTTP ${r.status}`);}const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="avastfall-db-export.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$("sv-db-export-msg").textContent="ดาวน์โหลดแล้ว";}catch(e){$("sv-db-export-msg").textContent=e.message;}finally{b.disabled=false;}};
+$("sv-snapshot").onclick=async()=>{const b=$("sv-snapshot");b.disabled=true;$("sv-snapshot-msg").textContent="กำลังอ่านข้อมูลจาก Supabase…";try{const r=await fetch("/admin/api/system/snapshot/generate",{method:"POST",credentials:"same-origin",headers:{"X-Admin":"1"}});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||`HTTP ${r.status}`);}const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="snapshot.js";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$("sv-snapshot-msg").textContent="สร้างและดาวน์โหลดแล้ว · SHA-256: "+(r.headers.get("X-Snapshot-SHA256")||"-");await loadSupervision();}catch(e){$("sv-snapshot-msg").textContent=e.message;}finally{b.disabled=false;}};
+
+async function loadAnnouncements(){
+  try{const j=await api("/announcements");$("sv-ann-list").innerHTML=j.data?.length?`<table class="tbl"><thead><tr><th>หัวข้อ</th><th>ประเภท</th><th>สถานะ</th><th>กำหนดเผยแพร่</th><th></th></tr></thead><tbody>${j.data.map(x=>`<tr><td>${esc(x.title)}</td><td>${esc(x.kind)}</td><td>${esc(x.status)}</td><td>${esc(x.publish_at?new Date(x.publish_at).toLocaleString("th-TH"):"ทันที")}</td><td><button data-sv-ann-edit="${esc(x.id)}">แก้ไข</button> <button class="del" data-sv-ann-delete="${esc(x.id)}">ลบ</button></td></tr>`).join("")}</tbody></table>`:"ยังไม่มีประกาศ";window.__svAnnouncements=j.data||[];}catch(e){$("sv-ann-list").textContent=e.message;}
+}
+function resetAnnouncement(){for(const id of ["sv-ann-id","sv-ann-title","sv-ann-body","sv-ann-publish","sv-ann-expires"])$(id).value="";$("sv-ann-kind").value="news";$("sv-ann-status").value="draft";$("sv-ann-pinned").checked=false;}
+$("sv-ann-reset").onclick=resetAnnouncement;
+$("sv-ann-save").onclick=async()=>{const id=$("sv-ann-id").value;const dt=v=>v?new Date(v).toISOString():null;const body={title:$("sv-ann-title").value,body:$("sv-ann-body").value,kind:$("sv-ann-kind").value,status:$("sv-ann-status").value,publish_at:dt($("sv-ann-publish").value),expires_at:dt($("sv-ann-expires").value),pinned:$("sv-ann-pinned").checked};try{await api(id?"/announcements/"+encodeURIComponent(id):"/announcements",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});$("sv-ann-msg").textContent="บันทึกแล้ว";resetAnnouncement();await loadAnnouncements();}catch(e){$("sv-ann-msg").textContent=e.message;}};
+document.addEventListener("click",async e=>{const edit=e.target.closest("[data-sv-ann-edit]");if(edit){const x=(window.__svAnnouncements||[]).find(a=>a.id===edit.dataset.svAnnEdit);if(!x)return;$("sv-ann-id").value=x.id;$("sv-ann-title").value=x.title;$("sv-ann-body").value=x.body;$("sv-ann-kind").value=x.kind;$("sv-ann-status").value=x.status;$("sv-ann-publish").value=x.publish_at?new Date(x.publish_at).toISOString().slice(0,16):"";$("sv-ann-expires").value=x.expires_at?new Date(x.expires_at).toISOString().slice(0,16):"";$("sv-ann-pinned").checked=!!x.pinned;scrollTo(0,$("sv-ann-title").getBoundingClientRect().top+scrollY-20);}const del=e.target.closest("[data-sv-ann-delete]");if(del&&confirm("ลบประกาศนี้?")){try{await api("/announcements/"+encodeURIComponent(del.dataset.svAnnDelete),{method:"DELETE"});await loadAnnouncements();}catch(err){alert(err.message);}}const mark=e.target.closest("[data-sv-mark]");if(mark&&confirm(`ยืนยันว่าได้รัน ${mark.dataset.svMark} ใน Supabase SQL Editor แล้ว?`)){try{await jpost("/supervision/migrations/mark",{file:mark.dataset.svMark});await loadSupervision();}catch(err){alert(err.message);}}});
 
 /* ---------- login ---------- */
 async function start(){
@@ -400,11 +469,11 @@ function showLogin(info){show($("app"),false);show($("login"));$("loginInfo").te
 $("logout").onclick=async()=>{await fetch("/api/auth/logout",{method:"POST",credentials:"same-origin"});location.href="/"};
 
 /* ---------- tabs ---------- */
-const TABS=["dash","import","single","cards","decks","images","notes","users","shop","logs","backups"];
+const TABS=["dash","import","single","cards","decks","images","notes","users","shop","logs","backups","supervision"];
 function openTab(t){
   [...$("tabs").querySelectorAll("button")].forEach(x=>x.classList.toggle("on",x.dataset.t===t));
   TABS.forEach(x=>show($("t-"+x),x===t));
-  if(t==="backups")loadBackups();else if(t==="notes")loadNotes();else if(t==="users")loadUsers();else if(t==="shop")loadShop();else if(t==="logs")loadLogs();else if(t==="dash")loadDash();else if(t!=="import")loadAll();
+  if(t==="supervision")loadSupervision();else if(t==="backups")loadBackups();else if(t==="notes")loadNotes();else if(t==="users")loadUsers();else if(t==="shop")loadShop();else if(t==="logs")loadLogs();else if(t==="dash")loadDash();else if(t!=="import")loadAll();
   scrollTo(0,0);
 }
 $("tabs").onclick=e=>{const b=e.target.closest("button");if(b)openTab(b.dataset.t)};

@@ -5,6 +5,12 @@ const express = require("express"), multer = require("multer");
 const updates = require("../lib/updates"), store = require("../lib/store"), imp = require("../lib/importer"), xl = require("../lib/xlsx");
 const auth = require("../lib/auth"), me = require("../lib/me"), supa = require("../lib/supa");
 const systemControl = require("../lib/system-control");
+const supervision = require("../lib/supervision");
+const auditLog = require("../lib/log");
+const metrics = require("../lib/metrics");
+const presence = require("../lib/presence");
+const playtest = require("../lib/playtest");
+const supervisorUnlockLimit = require("express-rate-limit")({ windowMs: 15 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { error: "ลองรหัสผ่านบ่อยเกินไป กรุณารอ 15 นาที" } });
 const crypto = require("crypto");
 const S = store.state;
 
@@ -40,6 +46,76 @@ api.use((req, res, next) => {
 api.use(auth.sameOrigin);
 api.use(require("../lib/log").auditMutations);   // ทุกการแก้ไขของแอดมิน (การ์ด, ราคา, เหรียญ, สิทธิ์, นำเข้า, กู้คืน) ลง audit_logs
 api.use(me.adminRouter);                          // /users · /shop
+
+// ---- Supervision: second factor for high-impact system operations ----
+api.get("/supervision/status", wrapA(async (req, res) => {
+  const configured = await supervision.passwordConfigured();
+  let unlocked = false, supervisionStorageAvailable = true;
+  try { unlocked = await supervision.isUnlocked(req, req.session.user.id); } catch { supervisionStorageAvailable = false; }
+  let migrations = [], migrationRegistryAvailable = true, snapshots = [];
+  try { migrations = supa.must(await supa.db.from("schema_migrations").select("version,name,checksum,applied_at,notes").order("applied_at", { ascending: false }).limit(100), "migration registry") || []; }
+  catch (e) { migrationRegistryAvailable = false; }
+  try { snapshots = supa.must(await supa.db.from("snapshot_generations").select("id,generated_at,sha256,card_count,deck_count,source").order("generated_at", { ascending: false }).limit(10), "snapshot history") || []; } catch {}
+  const c = await systemControl.get();
+  const mem = process.memoryUsage(), cpu = process.cpuUsage();
+  let db = { connected: false, latency_ms: null, error: null };
+  if (supa.enabled) { const t = Date.now(); try { supa.must(await supa.db.from("app_meta").select("key").limit(1), "db ping"); db = { connected: true, latency_ms: Date.now() - t, error: null }; } catch (e) { db.error = e.message; } }
+  const online = await presence.online().catch(() => []);
+  res.set("Cache-Control", "no-store").json({ configured, unlocked, supervision_storage_available: supervisionStorageAvailable, session_minutes: supervision.SESSION_MINUTES,
+    service: { uptime_seconds: Math.floor(process.uptime()), node: process.version, environment: process.env.NODE_ENV || "development", database: db, http_metrics: metrics.snapshot(), playtest: playtest.runtimeStats(), online_players: online.length, cpu_time_ms: { user: Math.round(cpu.user/1000), system: Math.round(cpu.system/1000) }, memory: { rss_bytes: mem.rss, heap_used_bytes: mem.heapUsed, heap_total_bytes: mem.heapTotal }, cards: { active: S.cards.length, archived: S.raw.filter(x => x.archived_at).length } },
+    maintenance: c.maintenance, messages: c.messages, migration_registry_available: migrationRegistryAvailable, migrations, snapshots });
+}));
+api.post("/supervision/unlock", supervisorUnlockLimit, wrapA(async (req, res) => {
+  const password = String(req.body?.password || "");
+  if (password.length < 1 || password.length > 128) return res.status(400).json({ error: "กรุณากรอกรหัสผ่าน" });
+  const ok = await supervision.unlock(req, res, req.session.user.id, password);
+  if (!ok) { auditLog.audit("supervision_unlock_failed", { req, user: req.session.profile, status: 401 }); return res.status(401).json({ error: "รหัสผ่าน Supervision ไม่ถูกต้อง" }); }
+  auditLog.audit("supervision_unlocked", { req, user: req.session.profile, status: 200 });
+  res.json({ ok: true, expires_in_minutes: supervision.SESSION_MINUTES });
+}));
+api.post("/supervision/lock", wrapA(async (req, res) => { await supervision.lock(req, res, req.session.user.id); auditLog.audit("supervision_locked", { req, user: req.session.profile, status: 200 }); res.json({ ok: true }); }));
+api.get("/supervision/migrations", wrapA(async (_req, res) => {
+  const rows = supa.must(await supa.db.from("schema_migrations").select("version,name,checksum,applied_at,applied_by,notes").order("applied_at", { ascending: false }).limit(200), "migration registry");
+  res.json({ data: rows || [] });
+}));
+api.get("/supervision/migration-catalog", wrapA(async (_req, res) => {
+  const fs = require("fs"), path = require("path"), dir = path.join(__dirname, "..", "supabase");
+  const files = fs.readdirSync(dir).filter(f => f.endsWith(".sql")).sort();
+  let applied = [];
+  try { applied = supa.must(await supa.db.from("schema_migrations").select("version,checksum,applied_at"), "migration registry") || []; } catch {}
+  const map = new Map(applied.map(x => [x.version, x]));
+  res.json({ data: files.map(file => { const source = fs.readFileSync(path.join(dir, file)); const checksum = crypto.createHash("sha256").update(source).digest("hex"); return { file, version: file, checksum, applied: map.has(file), applied_at: map.get(file)?.applied_at || null, checksum_matches: map.has(file) && map.get(file).checksum ? map.get(file).checksum === checksum : null }; }) });
+}));
+api.post("/supervision/migrations/mark", supervision.requireSupervisor, wrapA(async (req, res) => {
+  const fs = require("fs"), path = require("path"), file = String(req.body?.file || "");
+  if (!/^[a-z0-9][a-z0-9._-]*\.sql$/i.test(file)) throw new Error("ชื่อ Migration ไม่ถูกต้อง");
+  const full = path.join(__dirname, "..", "supabase", file);
+  if (!fs.existsSync(full)) throw new Error("ไม่พบไฟล์ Migration นี้ใน Source Code");
+  const checksum = crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");
+  const row = { version: file, name: file.replace(/\.sql$/i, ""), checksum, applied_by: req.session.user.id, notes: "ยืนยันโดย Admin หลังรัน SQL ด้วยตนเอง" };
+  supa.must(await supa.db.from("schema_migrations").upsert(row), "mark migration");
+  auditLog.audit("migration_marked_applied", { req, user: req.session.profile, status: 200, detail: { file, checksum } });
+  res.json({ ok: true, data: row });
+}));
+api.get("/supervision/backup/export", supervision.requireSupervisor, wrapA(async (req, res) => {
+  const tables = ["cards","card_sets","elements","card_backups","profiles","user_decks","user_cards","shop_items","purchases","shop_item_suppressions","update_notes","app_meta","audit_logs","match_results","system_announcements","playtest_feedback","schema_migrations","snapshot_generations"];
+  const data = {}, unavailable = [];
+  for (const table of tables) {
+    try {
+      const rows = []; for (let from = 0; ; from += 1000) {
+        const result = await supa.db.from(table).select("*").range(from, from + 999);
+        if (result.error) throw result.error;
+        rows.push(...(result.data || [])); if (!result.data || result.data.length < 1000) break;
+      }
+      data[table] = table === "app_meta" ? rows.filter(r => r.key !== "supervision_password_v1") : rows;
+    } catch (e) { unavailable.push({ table, reason: String(e.message || "unavailable").slice(0, 180) }); }
+  }
+  let images = [];
+  try { const bucket = supa.db.storage.from(process.env.SUPABASE_STORAGE_BUCKET || "avastfall-card-images"); const r = await bucket.list("", { limit: 1000 }); if (!r.error) images = (r.data || []).map(x => ({ name: x.name, updated_at: x.updated_at || null })); } catch {}
+  const payload = { format: "avastfall-database-export-v1", generated_at: new Date().toISOString(), generated_by: req.session.user.id, includes: Object.keys(data), unavailable, exclusions: ["auth.users credentials and password hashes", "supervisor_sessions", "binary files in Supabase Storage (only image manifest is included)"], storage_image_manifest: images, data };
+  auditLog.audit("database_export_downloaded", { req, user: req.session.profile, status: 200, detail: { tables: Object.keys(data), unavailable: unavailable.map(x => x.table) } });
+  res.set({ "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="avastfall-db-export-${new Date().toISOString().slice(0,10)}.json"`, "Cache-Control": "no-store" }).send(JSON.stringify(payload));
+}));
 
 api.get("/cards", (_req, res) => res.json({ data: S.cards, decks: S.decks, elements: Object.keys(S.elements) }));
 api.get("/cards/archived", (_req, res) => res.json({ data: S.raw.filter(c => c.archived_at).map(c => ({ ...c, archived_at: c.archived_at })) }));
@@ -105,7 +181,7 @@ api.post("/cards", up.single("image"), async (req, res) => {
       ? undefined
       : [...S.decks, { id: deck, name: deck }].sort((a, b) => a.id.localeCompare(b.id));
     await store.save({ cards: merged.result, decks }, `manual add ${id}`);
-    if (image) store.saveImage(id, image.ext, image.buffer);
+    if (image) await store.saveImage(id, image.ext, image.buffer);
     res.json({ ok: true, card: S.byId.get(id.toLowerCase()), imageSaved: !!image });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -126,7 +202,7 @@ api.put("/cards/:id", up.single("image"), async (req, res) => {
     const image = readImage(req.file);
     const merged = imp.mergeCards(S.raw, [card], false);
     await store.save({ cards: merged.result }, `manual edit ${old.id}`);
-    if (image) store.saveImage(old.id, image.ext, image.buffer);
+    if (image) await store.saveImage(old.id, image.ext, image.buffer);
     res.json({ ok: true, card: S.byId.get(old.id.toLowerCase()), imageSaved: !!image });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -221,7 +297,7 @@ api.post("/import/run", up.fields([{ name: "file", maxCount: 1 }, { name: "image
     const m = imp.mergeCards(S.raw, r.cards, replace);
     if (!dry) {
       await store.save({ cards: m.result, decks: dsheet ? decks : undefined }, `import ${excelFile.originalname}${replace ? " (replace)" : ""}`);
-      for (const im of matchedImages) store.saveImage(im.id, im.ext, im.buffer);
+      for (const im of matchedImages) await store.saveImage(im.id, im.ext, im.buffer);
     }
     res.json({ ok: true, dry, stats: { added: m.added, updated: m.updated, same: m.same, removed: m.removed, total: m.result.length },
       images: { total: imageFiles.length, matched: matchedImages.map(({ file, id, ext }) => ({ file, id, ext })), unmatched: unmatchedImages },
@@ -233,17 +309,19 @@ api.post("/import/run", up.fields([{ name: "file", maxCount: 1 }, { name: "image
 const magic = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? "jpg"
   : b.slice(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) ? "png"
   : b.slice(0, 4).toString() === "RIFF" && b.slice(8, 12).toString() === "WEBP" ? "webp" : null);
-api.post("/images", up.array("files", 100), (req, res) => {
-  const out = (req.files || []).map((f) => {
-    const name = Buffer.from(f.originalname, "latin1").toString("utf8");
-    const mt = name.match(/^([A-Za-z0-9][A-Za-z0-9_-]{0,40})\.(jpe?g|png|webp)$/i);
-    if (!mt) return { file: name, ok: false, error: "ชื่อไฟล์ต้องเป็น <id>.jpg เช่น SD04-001.jpg" };
-    if (f.size > 5 * 1024 * 1024) return { file: name, ok: false, error: "ไฟล์ใหญ่เกิน 5MB" };
-    const ext = magic(f.buffer); if (!ext) return { file: name, ok: false, error: "ไม่ใช่ไฟล์รูป jpg/png/webp" };
-    store.saveImage(mt[1], ext, f.buffer);
-    return { file: name, ok: true, id: mt[1], saved: `${mt[1]}.${ext}`, hasCard: S.byId.has(mt[1].toLowerCase()) };
-  });
-  res.json({ results: out });
+api.post("/images", up.array("files", 100), async (req, res) => {
+  try {
+    const out = await Promise.all((req.files || []).map(async (f) => {
+      const name = Buffer.from(f.originalname, "latin1").toString("utf8");
+      const mt = name.match(/^([A-Za-z0-9][A-Za-z0-9_-]{0,40})\.(jpe?g|png|webp)$/i);
+      if (!mt) return { file: name, ok: false, error: "ชื่อไฟล์ต้องเป็น <id>.jpg เช่น SD04-001.jpg" };
+      if (f.size > 5 * 1024 * 1024) return { file: name, ok: false, error: "ไฟล์ใหญ่เกิน 5MB" };
+      const ext = magic(f.buffer); if (!ext) return { file: name, ok: false, error: "ไม่ใช่ไฟล์รูป jpg/png/webp" };
+      await store.saveImage(mt[1], ext, f.buffer);
+      return { file: name, ok: true, id: mt[1], saved: `${mt[1]}.${ext}`, hasCard: S.byId.has(mt[1].toLowerCase()) };
+    }));
+    res.json({ results: out });
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 // ---- Update Note (โน้ตแจ้งอัปเดตที่ผู้เล่นทุกคนเห็นในเกม) ----
@@ -270,12 +348,19 @@ api.post("/announcements", wrapA(async (req, res) => {
   if (!title || !body) throw new Error("กรุณากรอกหัวข้อและรายละเอียดประกาศ");
   const kind = ["news","patch","warning","maintenance","emergency"].includes(b.kind) ? b.kind : "news";
   const status = ["draft","scheduled","published"].includes(b.status) ? b.status : "draft";
-  const row = { id: crypto.randomBytes(8).toString("hex"), title, body, kind, status, publish_at: b.publish_at || null, expires_at: b.expires_at || null, pinned: !!b.pinned };
+  const publishAt = b.publish_at || null, expiresAt = b.expires_at || null;
+  if (status === "scheduled" && (!publishAt || !Number.isFinite(Date.parse(publishAt)))) throw new Error("Scheduled ต้องกำหนดเวลาเผยแพร่ที่ถูกต้อง");
+  if (expiresAt && !Number.isFinite(Date.parse(expiresAt))) throw new Error("วันหมดอายุไม่ถูกต้อง");
+  if (publishAt && expiresAt && Date.parse(expiresAt) <= Date.parse(publishAt)) throw new Error("วันหมดอายุต้องอยู่หลังเวลาเผยแพร่");
+  const row = { id: crypto.randomBytes(8).toString("hex"), title, body, kind, status, publish_at: publishAt, expires_at: expiresAt, pinned: !!b.pinned };
   supa.must(await supa.db.from("system_announcements").insert(row), "create announcement"); res.json({ ok: true, data: row });
 }));
 api.put("/announcements/:id", wrapA(async (req, res) => {
   const b = req.body || {}, patch = {};
   for (const k of ["title","body","kind","status","publish_at","expires_at","pinned"]) if (b[k] !== undefined) patch[k] = b[k];
+  if (patch.status === "scheduled" && (!patch.publish_at || !Number.isFinite(Date.parse(patch.publish_at)))) throw new Error("Scheduled ต้องกำหนดเวลาเผยแพร่ที่ถูกต้อง");
+  if (patch.expires_at && !Number.isFinite(Date.parse(patch.expires_at))) throw new Error("วันหมดอายุไม่ถูกต้อง");
+  if (patch.publish_at && patch.expires_at && Date.parse(patch.expires_at) <= Date.parse(patch.publish_at)) throw new Error("วันหมดอายุต้องอยู่หลังเวลาเผยแพร่");
   patch.updated_at = new Date().toISOString();
   const rows = supa.must(await supa.db.from("system_announcements").update(patch).eq("id", req.params.id).select("*"), "update announcement");
   if (!rows?.length) return res.status(404).json({ error: "ไม่พบประกาศ" }); res.json({ ok: true, data: rows[0] });
@@ -290,7 +375,7 @@ api.get("/system/status", wrapA(async (_req, res) => {
   const mem = process.memoryUsage();
   res.json({ ok: true, uptime_seconds: Math.floor(process.uptime()), node: process.version, environment: process.env.NODE_ENV || "development", database: db, memory: { rss_bytes: mem.rss, heap_used_bytes: mem.heapUsed, heap_total_bytes: mem.heapTotal }, cards: { active: S.cards.length, archived: S.raw.filter(x => x.archived_at).length }, maintenance: c.maintenance, updated_at: c.updated_at, snapshot: c.snapshot || snapshotMeta });
 }));
-api.put("/system/maintenance", wrapA(async (req, res) => {
+api.put("/system/maintenance", supervision.requireSupervisor, wrapA(async (req, res) => {
   const allowed = ["game", "matchmaking", "shop", "cards", "global"], incoming = req.body?.maintenance || {};
   const maintenance = {};
   for (const k of allowed) if (incoming[k] !== undefined) { if (typeof incoming[k] !== "boolean") throw new Error(`${k} ต้องเป็น true/false`); maintenance[k] = incoming[k]; }
@@ -300,23 +385,34 @@ api.put("/system/maintenance", wrapA(async (req, res) => {
   res.json({ ok: true, maintenance: saved.maintenance, messages: saved.messages });
 }));
 let snapshotMeta = { generated_at: null, sha256: null, cards: 0, decks: 0 };
-function makeSnapshot() {
-  const active = S.raw.filter(c => !c.archived_at);
-  const DECKS = Object.fromEntries(S.decks.map(d => [d.id, { name: d.name || d.id, total: d.total, rot: d.rotation, el: d.element || "", rar: d.rarity, art: d.artist }]));
+async function makeSnapshotFromDatabase() {
+  const [cardRows, deckRows, elementRows] = await Promise.all([
+    supa.fetchAll("cards", "id,data", "id"),
+    supa.fetchAll("card_sets", "id,data", "id"),
+    supa.fetchAll("elements", "name,data", "name")
+  ]);
+  const allCards = cardRows.map(r => r.data).filter(Boolean);
+  const decks = deckRows.map(r => r.data).filter(Boolean);
+  const elements = Object.fromEntries(elementRows.map(r => [r.name, r.data]));
+  const active = allCards.filter(c => !c.archived_at);
+  const DECKS = Object.fromEntries(decks.map(d => [d.id, { name: d.name || d.id, total: d.total, rot: d.rotation, el: d.element || "", rar: d.rarity, art: d.artist }]));
   const CARDS = active.filter(c => c.deck && c.no).map(c => ({ deck: c.deck, no: String(c.no), name: c.name, type: c.type, sub: c.sub, cost: c.cost, sc: c.sc, atk: c.atk, def: c.def ?? c.defense, cri: c.cri, tribe: c.tribe, fx: (c.effects || []).map(e => [e.keyword || "", e.text || ""]), fl: c.flavor || "", element: c.element, elements: c.elements, rarity: c.rarity, artist: c.artist || "" }));
-  return `/* Generated manually from Supabase by AvastFall Admin. Do not edit by hand. */\nglobalThis.AF = globalThis.AF || {};\nAF.SNAPSHOT=${JSON.stringify({ DECKS, CARDS, ELEMENTS: S.elements }, null, 1)};\n`;
+  return { source: `/* Generated manually from live Supabase tables by AvastFall Admin. Do not edit by hand. */\nglobalThis.AF = globalThis.AF || {};\nAF.SNAPSHOT=${JSON.stringify({ DECKS, CARDS, ELEMENTS: elements }, null, 1)};\n`, cards: active.length, decks: decks.length };
 }
-api.post("/system/snapshot/generate", wrapA(async (_req, res) => {
+api.post("/system/snapshot/generate", supervision.requireSupervisor, wrapA(async (req, res) => {
   if (!supa.enabled || supa.startupError) throw new Error("Database ไม่พร้อมใช้งาน จึงไม่สร้าง Snapshot จากข้อมูลที่อาจไม่ครบ");
-  const source = makeSnapshot(), hash = crypto.createHash("sha256").update(source).digest("hex");
-  snapshotMeta = { generated_at: new Date().toISOString(), sha256: hash, cards: S.cards.length, decks: S.decks.length };
+  const built = await makeSnapshotFromDatabase();
+  const hash = crypto.createHash("sha256").update(built.source).digest("hex");
+  snapshotMeta = { generated_at: new Date().toISOString(), sha256: hash, cards: built.cards, decks: built.decks };
   await systemControl.update({ snapshot: snapshotMeta });
-  res.set({ "Content-Type": "application/javascript; charset=utf-8", "Content-Disposition": 'attachment; filename="snapshot.js"' }).send(source);
+  supa.must(await supa.db.from("snapshot_generations").insert({ generated_by: req.session.user.id, sha256: hash, card_count: built.cards, deck_count: built.decks, source: "supabase" }), "snapshot history");
+  auditLog.audit("snapshot_generated", { req, user: req.session.profile, status: 200, detail: { sha256: hash, cards: built.cards, decks: built.decks } });
+  res.set({ "Content-Type": "application/javascript; charset=utf-8", "Content-Disposition": 'attachment; filename="snapshot.js"', "X-Snapshot-SHA256": hash }).send(built.source);
 }));
 
 // ---- สำรอง/กู้คืน ----
 api.get("/backups", wrapA(async (_req, res) => res.json({ data: await store.listBackups() })));
-api.post("/backups/restore", async (req, res) => {
+api.post("/backups/restore", supervision.requireSupervisor, async (req, res) => {
   try { await store.restore(String(req.body?.name || "")); res.json({ ok: true }); } catch (e) { console.error("restore:", e.message); res.status(400).json({ error: "กู้คืนไม่สำเร็จ" }); }
 });
 
