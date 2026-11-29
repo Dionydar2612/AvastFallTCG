@@ -207,6 +207,20 @@
     $('dfil').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; renderPool(); });
     $('v-deck').addEventListener('click', onClick);
     $('dov').addEventListener('click', e => { if (e.target.id === 'dov') closeOv(); });
+    $('dov').addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const f = [...$('dov').querySelectorAll('input:not([disabled]),textarea:not([disabled]),select:not([disabled]),button:not([disabled]),a[href]')].filter(x => x.getClientRects().length);
+      if (!f.length) return; const a = f[0], z = f[f.length - 1];
+      if (!$('dov').contains(document.activeElement)) { a.focus(); e.preventDefault(); }
+      else if (e.shiftKey && document.activeElement === a) { z.focus(); e.preventDefault(); }
+      else if (!e.shiftKey && document.activeElement === z) { a.focus(); e.preventDefault(); }
+    });
+    $('dtabs').addEventListener('keydown', e => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      const i = TABS.findIndex(t => t[0] === S.tab), n = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length;
+      e.preventDefault(); S.tab = TABS[n][0]; renderSide();
+      const b = $('dtabs').querySelector('[aria-selected="true"]'); if (b) b.focus();
+    });
     addEventListener('keydown', e => { if (e.key === 'Escape' && !$('dov').hidden) closeOv(); });
   }
 
@@ -267,7 +281,7 @@
       <div class="db-info"><b>${av ? esc(av.name) : 'ยังไม่ได้เลือก Avatar'}</b>${av ? `<div class="db-mt">${av.els.map(e => ico(e, 13)).join('')} ${esc(av.id)}</div>` : ''}
       <div class="db-tot"><b>${tot}</b>/60 ${tot === 60 ? '<span class="good">ครบ</span>' : `<span class="bad">${tot < 60 ? 'ขาด ' + (60 - tot) : 'เกิน ' + (tot - 60)}</span>`}</div>
       <div class="db-bar"><i class="${tot === 60 ? 'ok' : tot > 60 ? 'over' : ''}" style="width:${Math.min(100, tot / 60 * 100)}%"></i></div></div>`;
-    $('dtabs').innerHTML = TABS.map(([k, l]) => `<button class="db-tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}" role="tab" aria-selected="${S.tab === k}">${l}<b>${byTab[k]}</b></button>`).join('');
+    $('dtabs').innerHTML = TABS.map(([k, l]) => `<button class="db-tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}" role="tab" aria-selected="${S.tab === k}" tabindex="${S.tab === k ? 0 : -1}">${l}<b>${byTab[k]}</b></button>`).join('');
     $('del').innerHTML = `<div class="db-elh" data-a="elt"><span>${S.elopen ? '▾' : '▸'} Element Deck <b>${edTot}</b>/8 ${edTot === 8 ? '<span class="good">✓</span>' : ''}</span><button class="chip" data-a="edauto">ตามธาตุ Avatar</button></div>
       <div class="db-elg" ${S.elopen ? '' : 'hidden'}>${ELS.map(k => `<div class="db-elc">${ico(k, 16)}<span>${esc(k)}</span><button data-a="edm" data-k="${esc(k)}" data-d="-1" aria-label="ลด ${esc(k)}">−</button><b>${ed[k] || 0}</b><button data-a="edm" data-k="${esc(k)}" data-d="1" aria-label="เพิ่ม ${esc(k)}">+</button></div>`).join('')}</div>`;
     const mine = Object.keys(S.counts).filter(id => S.counts[id] > 0 && DEFS[id]).map(id => DEFS[id]).sort((x, y) => (KORD[x.kind] - KORD[y.kind]) || x.cost - y.cost || cmpId(x, y));
@@ -284,8 +298,25 @@
   }
 
   /* ---------------- modal ---------------- */
-  function openOv(html) { $('dov').innerHTML = `<div class="db-dlg box" role="dialog">${html}</div>`; $('dov').hidden = false; }
-  function closeOv() { $('dov').hidden = true; $('dov').innerHTML = ''; }
+  let ovOp = null;
+  function openOv(html) {
+    const o = $('dov');
+    if (o.hidden) { const a = document.activeElement; ovOp = a && a !== document.body ? { el: a, act: a.dataset ? a.dataset.a : null, id: a.dataset ? a.dataset.id : null } : null; }   // จำปุ่มที่เปิด (เปิดซ้อนไม่ทับ)
+    o.innerHTML = `<div class="db-dlg box" role="dialog" aria-modal="true">${html}</div>`; o.hidden = false;
+    const dlg = o.firstElementChild, h = dlg.querySelector('h2');
+    if (h) { h.id = 'dovT'; dlg.setAttribute('aria-labelledby', 'dovT'); } else dlg.setAttribute('aria-label', 'รายละเอียดการ์ด');
+    const f = dlg.querySelector('input:not([type=hidden]),textarea,select,button'); if (f) f.focus();
+  }
+  function closeOv() {
+    const o = $('dov'); if (o.hidden) return; o.hidden = true; o.innerHTML = '';
+    const op = ovOp; ovOp = null; if (!op) return;
+    setTimeout(() => {   // รอให้ผู้เรียกวาดหน้าใหม่เสร็จก่อน แล้วค่อยคืนโฟกัส (ไม่แย่งถ้าผู้ใช้ย้ายเองแล้ว)
+      const a = document.activeElement; if (a && a !== document.body && a.isConnected) return;
+      let el = op.el.isConnected ? op.el : null;
+      if (!el && op.act) el = document.querySelector('[data-a="' + op.act + '"]' + (op.id ? '[data-id="' + op.id + '"]' : '')) || document.querySelector('[data-a="' + op.act + '"]');
+      if (el) try { el.focus(); } catch (e) { }
+    }, 0);
+  }
 
   let shareD = null;
   function shareModal(d) {
@@ -532,6 +563,9 @@ html.embed #dedit .db-wrap{height:calc(100vh - 84px)}
  .db-m .db-step button{width:22px;height:22px}
  .db-tb{padding:8px 8px;font-size:.85rem}.db-sr{flex:1.4}
 }
+@media(pointer:coarse),(max-width:600px){.db-step button,.db-elc button{width:32px;height:32px}.db-m .db-step button{width:28px;height:28px}.db-tb,.db-tab{min-height:40px}}
+@media(max-width:600px){.db-t .db-i{width:30px;height:30px;font-size:15px}.db-t .db-minus{width:28px;height:28px}.db-m .db-step button{width:28px;height:28px}.db-mini{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}}
+.db-tab:focus-visible,.db-i:focus-visible,.db-img:focus-visible{outline:3px solid var(--gold,#fc0);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){#dzoom{transition:none}}`;
     document.head.appendChild(s);
   }
