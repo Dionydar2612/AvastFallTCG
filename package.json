@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "dev:fake": "node -r ./test/fake-supabase.js server.js"
+    "dev:fake": "node -r ./test/fake-supabase.js server.js",
+    "supervision:set-password": "node scripts/set-supervision-password.js"
   },
   "engines": {
     "node": ">=22"
