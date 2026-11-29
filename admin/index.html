@@ -334,20 +334,20 @@ button.rar{border-color:#1b4aa8;color:#1b4aa8}
       <div class="cards4" id="sv-metrics"></div>
       <div class="box" id="sv-storage-box">
         <h2>🗄️ Storage Source Control</h2>
-        <p class="mut">เลือกแหล่งข้อมูล Metadata และรูปภาพแยกจากกันได้ ระบบจะคัดลอกข้อมูลไปยังปลายทางก่อนสลับ โดยไม่ลบข้อมูลต้นทาง</p>
+        <p class="mut">เลือกแหล่ง Metadata และรูปภาพแยกกันได้ · Local หมายถึงไฟล์ใน GitHub Source Code ที่ Deploy อยู่ ไม่ใช่โฟลเดอร์ชั่วคราวของ Server</p>
         <div class="map">
           <label>แหล่ง Metadata
-            <select id="sv-storage-metadata"><option value="supabase">Supabase Database</option><option value="local">Local JSON files</option></select>
-            <small class="mut">ข้อมูลการ์ด เด็ค และธาตุ</small>
+            <select id="sv-storage-metadata"><option value="local">GitHub Source · data/*.json</option><option value="supabase">Supabase Database</option></select>
+            <small class="mut">ข้อมูลการ์ด เด็ค และธาตุ · Local อ่านจาก data/cards.json, decks.json, elements.json</small>
           </label>
           <label>แหล่งรูปภาพ
-            <select id="sv-storage-images"><option value="supabase">Supabase Storage</option><option value="local">Local public/images</option></select>
-            <small class="mut">ไฟล์ JPG / PNG / WEBP</small>
+            <select id="sv-storage-images"><option value="local">GitHub Source · public/images/</option><option value="supabase">Supabase Storage</option></select>
+            <small class="mut">ไฟล์ JPG / PNG / WEBP ที่ Commit อยู่ใน Repository</small>
           </label>
         </div>
         <div id="sv-storage-status" class="msg">กำลังตรวจสอบแหล่งจัดเก็บ…</div>
         <div class="row"><button id="sv-storage-save" class="pri" type="button">ตรวจสอบและสลับแหล่งจัดเก็บ</button><span id="sv-storage-msg" class="mut"></span></div>
-        <p class="mut">ข้อจำกัด: Vercel ใช้ filesystem แบบไม่ถาวร จึงไม่อนุญาต Local mode บน Vercel สำหรับข้อมูลที่ต้องบันทึกถาวร การสลับจะคัดลอกข้อมูลไปยังปลายทางและเก็บต้นทางไว้</p>
+        <p class="mut">บน Vercel สามารถอ่าน Local จาก GitHub Source ได้ แต่เป็น Read-only: การแก้ Metadata ต้องแก้ data/*.json และการแก้รูปต้องเพิ่ม/แทนที่ไฟล์ใน public/images/ แล้ว Commit/Push เพื่อ Deploy · การสลับ Supabase → Local จะใช้ข้อมูลใน Repository ไม่ได้นำข้อมูล Supabase มาเขียนทับ Source Code · Local → Supabase จะคัดลอกข้อมูลจาก Source Code ไปยัง Supabase</p>
       </div>
       <div class="box"><div class="row" style="justify-content:space-between"><h2>สถานะระบบ</h2><button id="sv-refresh" type="button">รีเฟรช</button></div><div id="sv-health" class="mut">กำลังโหลด…</div></div>
       <div class="box"><h2>Maintenance Control</h2><p class="mut">คำสั่งเหล่านี้มีผลกับผู้เล่นทันที ส่วน Admin และ Health Check ต้องยังเข้าใช้งานได้</p>
@@ -452,9 +452,10 @@ async function loadSupervision(){
     try {
       const storage=await api("/storage/modes"), d=storage.data||{};
       $("sv-storage-metadata").value=d.metadata||"supabase"; $("sv-storage-images").value=d.images||"supabase";
-      $("sv-storage-metadata").disabled=!d.local_available; $("sv-storage-images").disabled=!d.local_available;
-      $("sv-storage-status").innerHTML=`Metadata: <b>${esc(d.metadata)}</b> · Images: <b>${esc(d.images)}</b><br>Runtime: ${esc(d.runtime)} · Cards: ${esc(d.metadata_count)} · Active: ${esc(d.active_cards)} · Images: ${esc(d.image_count)}<br>Local available: ${d.local_available?"Yes":"No"} · Supabase available: ${d.supabase_available?"Yes":"No"}`;
-      $("sv-storage-save").disabled=!d.supabase_available || !d.local_available;
+      $("sv-storage-metadata").disabled=false; $("sv-storage-images").disabled=false;
+      for(const sel of [$("sv-storage-metadata"),$("sv-storage-images")]){const opt=sel.querySelector('option[value="supabase"]');if(opt)opt.disabled=!d.supabase_available;}
+      $("sv-storage-status").innerHTML=`Metadata: <b>${esc(d.metadata)}</b> · Images: <b>${esc(d.images)}</b><br>Runtime: ${esc(d.runtime)} · Cards: ${esc(d.metadata_count)} · Active: ${esc(d.active_cards)} · Resolved images: ${esc(d.image_count)}<br>Local source: ${d.local_read_available?"Readable":"Unavailable"} · Local write: ${d.local_write_available?"Available":"Read-only (Commit ผ่าน GitHub)"} · Supabase: ${d.supabase_available?"Available":"Unavailable"}`;
+      $("sv-storage-save").disabled=!d.supabase_available;
     } catch(e) { $("sv-storage-status").textContent=e.message; }
     const fmt=b=>{if(!b)return "—";const u=b/1024/1024;return u.toFixed(1)+" MB"};
     const m=j.service||{};
@@ -473,9 +474,9 @@ $("sv-lock").onclick=async()=>{try{await jpost("/supervision/lock",{});await loa
 $("sv-refresh").onclick=loadSupervision;
 $("sv-storage-save").onclick=async()=>{
   const metadata=$("sv-storage-metadata").value, images=$("sv-storage-images").value;
-  if(!confirm(`ยืนยันสลับแหล่งจัดเก็บ?\nMetadata: ${metadata}\nImages: ${images}\nระบบจะคัดลอกข้อมูลไปยังปลายทางก่อน และไม่ลบข้อมูลต้นทาง`))return;
+  if(!confirm(`ยืนยันเปลี่ยนแหล่งข้อมูล?\nMetadata: ${metadata}\nImages: ${images}\n\nLocal = GitHub Source Code\n- Supabase → Local: อ่านไฟล์ที่อยู่ใน Repository (ไม่เขียนทับ Source Code)\n- Local → Supabase: คัดลอกข้อมูลจาก Repository ไป Supabase\n- ไฟล์ต้นทางจะไม่ถูกลบ`))return;
   const b=$("sv-storage-save");b.disabled=true;$("sv-storage-msg").textContent="กำลังตรวจสอบและคัดลอกข้อมูล…";
-  try{const r=await api("/storage/modes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({metadata,images})});$("sv-storage-msg").textContent=`สลับสำเร็จ · คัดลอกรูป ${r.image_migration?.copied??0} ไฟล์`;await loadSupervision();}
+  try{const r=await api("/storage/modes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({metadata,images})});$("sv-storage-msg").textContent=`เปลี่ยนแหล่งสำเร็จ · รูปที่คัดลอก ${r.image_migration?.copied??0} ไฟล์ · Metadata: ${r.metadata_source||metadata} · Images: ${r.images_source||images}`;await loadSupervision();}
   catch(e){$("sv-storage-msg").textContent="ไม่สำเร็จ: "+e.message;}
   finally{b.disabled=false;}
 };

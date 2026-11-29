@@ -52,7 +52,7 @@ api.get("/storage/modes", supervision.requireSupervisor, wrapA(async (_req, res)
   res.json({ ok: true, data: await store.getStorageModes() });
 }));
 api.put("/storage/modes", supervision.requireSupervisor, wrapA(async (req, res) => {
-  const result = await store.setStorageModes(req.body || {});
+  const origin = `${req.protocol}://${req.get("host")}`; const result = await store.setStorageModes(req.body || {}, origin);
   auditLog.audit("storage_modes_changed", { req, user: req.session.profile, status: 200, detail: { modes: result.modes, image_migration: result.image_migration } });
   res.json({ ok: true, ...result });
 }));
