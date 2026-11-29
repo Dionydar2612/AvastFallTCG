@@ -332,6 +332,23 @@ button.rar{border-color:#1b4aa8;color:#1b4aa8}
     <div id="sv-workspace" hidden>
       <div class="row" style="justify-content:space-between"><span class="st-ok">● Supervision unlocked</span><button id="sv-lock" type="button">ล็อกทันที</button></div>
       <div class="cards4" id="sv-metrics"></div>
+      <div class="box" id="sv-storage-box">
+        <h2>🗄️ Storage Source Control</h2>
+        <p class="mut">เลือกแหล่งข้อมูล Metadata และรูปภาพแยกจากกันได้ ระบบจะคัดลอกข้อมูลไปยังปลายทางก่อนสลับ โดยไม่ลบข้อมูลต้นทาง</p>
+        <div class="map">
+          <label>แหล่ง Metadata
+            <select id="sv-storage-metadata"><option value="supabase">Supabase Database</option><option value="local">Local JSON files</option></select>
+            <small class="mut">ข้อมูลการ์ด เด็ค และธาตุ</small>
+          </label>
+          <label>แหล่งรูปภาพ
+            <select id="sv-storage-images"><option value="supabase">Supabase Storage</option><option value="local">Local public/images</option></select>
+            <small class="mut">ไฟล์ JPG / PNG / WEBP</small>
+          </label>
+        </div>
+        <div id="sv-storage-status" class="msg">กำลังตรวจสอบแหล่งจัดเก็บ…</div>
+        <div class="row"><button id="sv-storage-save" class="pri" type="button">ตรวจสอบและสลับแหล่งจัดเก็บ</button><span id="sv-storage-msg" class="mut"></span></div>
+        <p class="mut">ข้อจำกัด: Vercel ใช้ filesystem แบบไม่ถาวร จึงไม่อนุญาต Local mode บน Vercel สำหรับข้อมูลที่ต้องบันทึกถาวร การสลับจะคัดลอกข้อมูลไปยังปลายทางและเก็บต้นทางไว้</p>
+      </div>
       <div class="box"><div class="row" style="justify-content:space-between"><h2>สถานะระบบ</h2><button id="sv-refresh" type="button">รีเฟรช</button></div><div id="sv-health" class="mut">กำลังโหลด…</div></div>
       <div class="box"><h2>Maintenance Control</h2><p class="mut">คำสั่งเหล่านี้มีผลกับผู้เล่นทันที ส่วน Admin และ Health Check ต้องยังเข้าใช้งานได้</p>
         <div class="map" id="sv-maintenance">
@@ -432,6 +449,13 @@ async function loadSupervision(){
     else if(!j.configured){$("sv-lock-info").textContent="ยังไม่ได้ตั้งรหัสผ่าน Supervision ในฐานข้อมูล ให้ผู้ดูแลตั้งค่าผ่านคำสั่ง npm run supervision:set-password ก่อน";$("sv-unlock").disabled=true;}
     else {$("sv-lock-info").textContent="ใช้รหัสผ่านเฉพาะที่เก็บเป็น Hash ใน Supabase · เมื่อปลดล็อกแล้วจะหมดอายุภายใน 30 นาที";$("sv-unlock").disabled=false;}
     if(!j.unlocked)return;
+    try {
+      const storage=await api("/storage/modes"), d=storage.data||{};
+      $("sv-storage-metadata").value=d.metadata||"supabase"; $("sv-storage-images").value=d.images||"supabase";
+      $("sv-storage-metadata").disabled=!d.local_available; $("sv-storage-images").disabled=!d.local_available;
+      $("sv-storage-status").innerHTML=`Metadata: <b>${esc(d.metadata)}</b> · Images: <b>${esc(d.images)}</b><br>Runtime: ${esc(d.runtime)} · Cards: ${esc(d.metadata_count)} · Active: ${esc(d.active_cards)} · Images: ${esc(d.image_count)}<br>Local available: ${d.local_available?"Yes":"No"} · Supabase available: ${d.supabase_available?"Yes":"No"}`;
+      $("sv-storage-save").disabled=!d.supabase_available || !d.local_available;
+    } catch(e) { $("sv-storage-status").textContent=e.message; }
     const fmt=b=>{if(!b)return "—";const u=b/1024/1024;return u.toFixed(1)+" MB"};
     const m=j.service||{};
     const hm=m.http_metrics||{};
@@ -447,6 +471,14 @@ async function loadSupervision(){
 $("sv-unlock").onclick=async()=>{const p=$("sv-password").value;if(!p){$("sv-lock-msg").textContent="กรุณากรอกรหัสผ่าน";return;}try{await jpost("/supervision/unlock",{password:p});$("sv-password").value="";$("sv-lock-msg").textContent="";await loadSupervision();}catch(e){$("sv-lock-msg").innerHTML=`<div class="msg bad">${esc(e.message)}</div>`;}};
 $("sv-lock").onclick=async()=>{try{await jpost("/supervision/lock",{});await loadSupervision();}catch(e){alert(e.message)}};
 $("sv-refresh").onclick=loadSupervision;
+$("sv-storage-save").onclick=async()=>{
+  const metadata=$("sv-storage-metadata").value, images=$("sv-storage-images").value;
+  if(!confirm(`ยืนยันสลับแหล่งจัดเก็บ?\nMetadata: ${metadata}\nImages: ${images}\nระบบจะคัดลอกข้อมูลไปยังปลายทางก่อน และไม่ลบข้อมูลต้นทาง`))return;
+  const b=$("sv-storage-save");b.disabled=true;$("sv-storage-msg").textContent="กำลังตรวจสอบและคัดลอกข้อมูล…";
+  try{const r=await api("/storage/modes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({metadata,images})});$("sv-storage-msg").textContent=`สลับสำเร็จ · คัดลอกรูป ${r.image_migration?.copied??0} ไฟล์`;await loadSupervision();}
+  catch(e){$("sv-storage-msg").textContent="ไม่สำเร็จ: "+e.message;}
+  finally{b.disabled=false;}
+};
 $("sv-save-maint").onclick=async()=>{const maintenance={},messages={};for(const k of ["game","matchmaking","shop","cards","global"]){maintenance[k]=$("sv-m-"+k).checked;messages[k]=$("sv-msg-"+k).value;}try{await api("/system/maintenance",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({maintenance,messages})});$("sv-maint-msg").textContent="บันทึกแล้ว";await loadSupervision();}catch(e){$("sv-maint-msg").textContent=e.message;}};
 $("sv-db-export").onclick=async()=>{if(!confirm("ไฟล์นี้มีข้อมูลบัญชีผู้เล่น อีเมล ยอดเหรียญ และประวัติการซื้อ เก็บรักษาอย่างปลอดภัย ต้องการดาวน์โหลดหรือไม่?"))return;const b=$("sv-db-export");b.disabled=true;$("sv-db-export-msg").textContent="กำลังรวบรวมข้อมูลจาก Supabase…";try{const r=await fetch("/admin/api/supervision/backup/export",{credentials:"same-origin"});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||`HTTP ${r.status}`);}const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="avastfall-db-export.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$("sv-db-export-msg").textContent="ดาวน์โหลดแล้ว";}catch(e){$("sv-db-export-msg").textContent=e.message;}finally{b.disabled=false;}};
 $("sv-snapshot").onclick=async()=>{const b=$("sv-snapshot");b.disabled=true;$("sv-snapshot-msg").textContent="กำลังอ่านข้อมูลจาก Supabase…";try{const r=await fetch("/admin/api/system/snapshot/generate",{method:"POST",credentials:"same-origin",headers:{"X-Admin":"1"}});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||`HTTP ${r.status}`);}const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="snapshot.js";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$("sv-snapshot-msg").textContent="สร้างและดาวน์โหลดแล้ว · SHA-256: "+(r.headers.get("X-Snapshot-SHA256")||"-");await loadSupervision();}catch(e){$("sv-snapshot-msg").textContent=e.message;}finally{b.disabled=false;}};

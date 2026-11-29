@@ -47,6 +47,16 @@ api.use(auth.sameOrigin);
 api.use(require("../lib/log").auditMutations);   // ทุกการแก้ไขของแอดมิน (การ์ด, ราคา, เหรียญ, สิทธิ์, นำเข้า, กู้คืน) ลง audit_logs
 api.use(me.adminRouter);                          // /users · /shop
 
+// ---- Storage source control: Local / Supabase (requires Supervision unlock) ----
+api.get("/storage/modes", supervision.requireSupervisor, wrapA(async (_req, res) => {
+  res.json({ ok: true, data: await store.getStorageModes() });
+}));
+api.put("/storage/modes", supervision.requireSupervisor, wrapA(async (req, res) => {
+  const result = await store.setStorageModes(req.body || {});
+  auditLog.audit("storage_modes_changed", { req, user: req.session.profile, status: 200, detail: { modes: result.modes, image_migration: result.image_migration } });
+  res.json({ ok: true, ...result });
+}));
+
 // ---- Supervision: second factor for high-impact system operations ----
 api.get("/supervision/status", wrapA(async (req, res) => {
   const configured = await supervision.passwordConfigured();
