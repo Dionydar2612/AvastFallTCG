@@ -245,7 +245,7 @@
           }).join('') + '</div>' : '') +
         '</div></div>';
       S.okDeckId = okDeck ? okDeck.id : null; S.inGame = inGame; S.hint = hint;
-      $('view').innerHTML = h; startCycle();
+      $('view').innerHTML = '<h1 class="sr">Home · AvastFall TCG</h1>' + h; startCycle();
     });
   }
 

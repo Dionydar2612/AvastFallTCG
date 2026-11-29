@@ -109,3 +109,4 @@ body.shell{padding:0}
   .site-sw .ind{bottom:0}
 }
 .site-chip:focus-visible,.site-me:focus-visible,.site-game:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.site-sw.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent)}

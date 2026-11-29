@@ -206,3 +206,9 @@ html.ingame .game .panel .tabs button:hover:not(.on){background:rgba(120,220,255
   html.ingame .handrow .card.handc:first-child{margin-left:0}
   html.ingame .handrow .card.handc:hover{transform:translateY(calc(var(--cwb)*-.5)) scale(1.05);z-index:6}
 }
+
+/* Play: ปุ่มกดง่ายบนจอสัมผัส/จอแคบ (หน้าตั้งค่าแมตช์ + แถบบน/แถบข้อความของสนาม) — ไม่แตะการ์ด/ช่อง/ตรรกะเกม */
+@media (pointer:coarse),(max-width:560px){
+  #app button[data-act=mode],#app button[data-act=first],#app button[data-act=chgdeck],#app button[data-act=editdb],#app button[data-act=page],#app button[data-act=start],#app .btn.sm{min-height:40px}
+  #app .top .btn,#app .bar .btn{min-height:40px}
+}

@@ -31,7 +31,9 @@
     var on = sw.querySelector('button[aria-selected="true"]'); if (!on) return;
     sw.style.setProperty('--px', on.offsetLeft + 'px'); sw.style.setProperty('--pw', on.offsetWidth + 'px');
   };
-  var layout = function () { moveInd(); fit(); };
+  var swMore = function () { sw.classList.toggle('more', sw.scrollWidth - sw.clientWidth - sw.scrollLeft > 4); };   // แท็บยังเลื่อนต่อได้ → เงาจางขวา
+  sw.addEventListener('scroll', swMore, { passive: true });
+  var layout = function () { moveInd(); fit(); swMore(); };
   addEventListener('resize', layout);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
   layout(); requestAnimationFrame(function () { layout(); sw.classList.add('ready'); });
