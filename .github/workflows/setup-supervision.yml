@@ -60,13 +60,20 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPERVISOR_PASSWORD: ${{ secrets.SUPERVISOR_PASSWORD }}
         run: |
-          test -n "$SUPABASE_URL"
-          test -n "$SUPABASE_PUBLISHABLE_KEY"
-          test -n "$SUPABASE_SECRET_KEY"
-          test -n "$SUPABASE_DB_URL"
-          test -n "$SUPERVISOR_PASSWORD"
-          test ${#SUPERVISOR_PASSWORD} -ge 12
-          echo "Required secrets are configured."
+          set -e
+
+          test -n "$SUPABASE_URL" || { echo "::error::SUPABASE_URL is empty"; exit 1; }
+          test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::SUPABASE_PUBLISHABLE_KEY is empty"; exit 1; }
+          test -n "$SUPABASE_SECRET_KEY" || { echo "::error::SUPABASE_SECRET_KEY is empty"; exit 1; }
+          test -n "$SUPABASE_DB_URL" || { echo "::error::SUPABASE_DB_URL is empty"; exit 1; }
+          test -n "$SUPERVISOR_PASSWORD" || { echo "::error::SUPERVISOR_PASSWORD is empty"; exit 1; }
+
+          if [ "${#SUPERVISOR_PASSWORD}" -lt 12 ]; then
+            echo "::error::SUPERVISOR_PASSWORD must be at least 12 characters"
+            exit 1
+          fi
+
+          echo "All required secrets passed validation."
 
       - name: Apply database migrations
         env:
