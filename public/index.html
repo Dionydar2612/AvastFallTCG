@@ -122,11 +122,16 @@ table.ct{border-collapse:collapse;width:100%;min-width:640px}
 .chip.danger{background:#c0121f;color:#fff;border-color:#c0121f}
 @media(max-width:900px){.db-wrap{grid-template-columns:1fr}.db-side{position:static;max-height:none}}
 .db-own{position:absolute;left:4px;bottom:4px;border:2px solid #111;border-radius:99px;background:var(--gold);color:#111;font-size:.7rem;font-weight:700;padding:0 8px}.db-own.none{background:#ddd;color:#555}.db-avc.lock img{filter:grayscale(1) brightness(.6)}.db-avc.lock{opacity:.8}.db-t.off .db-img img{filter:grayscale(.8)}.gh .bar{flex:1;max-width:220px;height:8px;border:2px solid var(--ink);border-radius:99px;margin:6px 10px 0}.gh .bar i{display:block;height:100%;background:var(--gold)}.noimg{aspect-ratio:170/241;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;border:2px solid var(--ink);border-radius:10px;background:var(--pap)}.meta{margin-top:14px;padding-top:10px;border-top:1px dashed var(--mut);font-size:.85rem;color:var(--mut)}</style><link rel="stylesheet" href="/css/polish.css?v=2">
+<style>
+.ct tr[data-n]:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+.nav:focus-visible,.x:focus-visible,.tile:focus-visible,.row-i:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media(pointer:coarse),(max-width:560px){.chip,#own,.modes select{min-height:40px}.mf .mf-mode,.mf .mf-more,.mf .mf-clr{min-height:36px}.mf-adv>summary{padding:8px 0}.nav{width:48px;height:48px}.x{width:44px;height:44px}}
+</style>
 </head><body><main>
 <nav class="sitetabs" aria-label="เมนูเว็บ"><a class="on" href="/cards/" data-v="cards" aria-current="page">Card List</a><a href="#deckbuilder" data-v="deck">Deckbuilder</a><a href="/" target="_blank" rel="noopener">Home ↗</a></nav>
 <div id="v-cards">
 <h1>การ์ดทั้งหมด</h1>
-<p style="margin:-4px 0 12px"><a href="/api/docs" target="_blank" rel="noopener" style="color:var(--ink)">📘 API สำหรับนักพัฒนา</a></p>
+<p style="margin:-4px 0 12px"><a href="/api/docs" target="_blank" rel="noopener" style="color:var(--ink);display:inline-block;padding:8px 0">📘 API สำหรับนักพัฒนา</a></p>
 <div class="srch"><input id="q" class="search" placeholder="ค้นหาด้วยชื่อ เลขการ์ด เผ่า หรือข้อความเอฟเฟกต์… (เว้นวรรคเพื่อค้นหลายคำพร้อมกัน)"><button id="clr" class="chip" type="button" hidden>✕ ล้างการค้นหา</button></div>
 <div class="row"><span>เรียงตาม:</span><span id="sorts"></span></div>
 <div class="modes" id="modes"><span>มุมมอง:</span><span id="modeBtns"></span><span class="sp"></span>
@@ -138,7 +143,7 @@ table.ct{border-collapse:collapse;width:100%;min-width:640px}
 </div>
 <div id="v-deck" hidden></div>
 </main>
-<div id="modal"><button class="nav" id="prev">‹</button><div class="dlg box" id="dlg"></div><button class="nav" id="next">›</button></div>
+<div id="modal"><button class="nav" id="prev" aria-label="การ์ดก่อนหน้า">‹</button><div class="dlg box" id="dlg" role="dialog" aria-modal="true" aria-label="รายละเอียดการ์ด"></div><button class="nav" id="next" aria-label="การ์ดถัดไป">›</button></div>
 <script>
 const $=id=>document.getElementById(id);
 const MFS={};let SPEC=[],MFSYNC=()=>{};   // ตัวกรองหลายตัว (public/mfilter.js)
@@ -147,7 +152,7 @@ const elsOf=c=>c.els&&c.els.length?c.els:[c.el].filter(Boolean);
 const kwsOf=c=>uniq(c.fx.map(e=>String(e[0]||"").split(" ")[0])).filter(k=>k&&k!=="COST");
 const statOf=(c,k)=>c[k]==null?null:+c[k];
 const SORTS={no:"ซีรีส์",name:"ชื่อ",type:"ประเภท",cost:"Cost"};
-let ALL=[],list=[],cur=0,sort="no",OWN={};
+let ALL=[],list=[],cur=0,sort="no",OWN={},opener=null;
 const MODES={gallery:"🖼 แกลเลอรี",list:"📃 รายการ",table:"📊 ตาราง",series:"📚 แยกตามซีรีส์"};
 let mode="gallery",gw=150;
 try{mode=localStorage.getItem("cl-mode")||"gallery";gw=+localStorage.getItem("cl-gw")||150}catch(e){}
@@ -180,6 +185,7 @@ function init(){
  $("clr").onclick=()=>{$("q").value="";$("own").value="";MF.reset(MFS);MFSYNC();render()};
  $("sorts").innerHTML=Object.entries(SORTS).map(([k,v])=>`<button class="chip" data-s="${k}">${v}</button>`).join(" ");
  $("grid").onclick=e=>{const b=e.target.closest("[data-n]");if(b)show(+b.dataset.n)};
+  $("grid").onkeydown=e=>{const r=e.target.closest("tr[data-n]");if(r&&(e.key==="Enter"||e.key===" ")){e.preventDefault();show(+r.dataset.n)}};
  $("modeBtns").innerHTML=Object.entries(MODES).map(([k,v])=>`<button class="chip" data-m="${k}">${v}</button>`).join(" ");
  $("modeBtns").onclick=e=>{const k=e.target.dataset.m;if(k){mode=k;try{localStorage.setItem("cl-mode",k)}catch(_){}render()}};
  $("sz").value=gw;$("sz").oninput=()=>{gw=+$("sz").value;try{localStorage.setItem("cl-gw",gw)}catch(_){}$("grid").style.setProperty("--gw",gw+"px")};
@@ -188,7 +194,7 @@ function init(){
  $("q").addEventListener("input",render);
  $("prev").onclick=()=>show(cur-1);$("next").onclick=()=>show(cur+1);
  $("modal").onclick=e=>{if(e.target.id==="modal")closeM()};
- addEventListener("keydown",e=>{if(!$("modal").classList.contains("open"))return;if(e.key==="Escape")closeM();if(e.key==="ArrowLeft")show(cur-1);if(e.key==="ArrowRight")show(cur+1)});
+ addEventListener("keydown",e=>{if(!$("modal").classList.contains("open"))return;if(e.key==="Escape")closeM();if(e.key==="Tab"){const f=[...$("modal").querySelectorAll("button:not([disabled])")].filter(x=>x.getClientRects().length);if(f.length){const a=f[0],z=f[f.length-1];if(!$("modal").contains(document.activeElement)){a.focus();e.preventDefault()}else if(e.shiftKey&&document.activeElement===a){z.focus();e.preventDefault()}else if(!e.shiftKey&&document.activeElement===z){a.focus();e.preventDefault()}}}if(e.key==="ArrowLeft")show(cur-1);if(e.key==="ArrowRight")show(cur+1)});
  render();
 }
 function render(){
@@ -210,7 +216,7 @@ function render(){
  const ef=c=>c.fx.map(e=>(e[0]?e[0]+" ":"")+e[1]).join(" · ");
  if(!list.length)g.innerHTML='<div class="empty">ไม่พบการ์ดที่ตรงกับเงื่อนไข</div>';
  else if(mode==="list")g.innerHTML=list.map((c,n)=>{const o=own(c);return `<button class="row-i${hasOwn&&!o?" miss":""}" data-n="${n}">${pic(c)}<span class="ri"><b>${c.name}</b> <span class="mt">${c.deck}-${c.no} · ${c.type}${c.el?" · ธาตุ"+c.el:""}${c.rar?" · "+c.rar:""}${c.type==="Unit"?` · Cost ${c.cost} / ATK ${c.atk} / DEF ${c.def??"-"}`:""}${hasOwn?` · มี ${o} ใบ`:""}</span><span class="ef">${ef(c)||"ไม่มีเอฟเฟกต์"}</span></span></button>`}).join("");
- else if(mode==="table")g.innerHTML=`<div class="tbl-w"><table class="ct"><thead><tr><th></th><th>รหัส</th><th>ชื่อ</th><th>ประเภท</th><th>ธาตุ</th><th>Rarity</th><th>Cost</th><th>CRI</th><th>ATK</th><th>DEF</th>${hasOwn?"<th>มี</th>":""}</tr></thead><tbody>${list.map((c,n)=>`<tr data-n="${n}"${hasOwn&&!own(c)?' class="miss"':""}><td>${c.img?`<img loading="lazy" src="${c.img}" alt="">`:""}</td><td>${c.deck}-${c.no}</td><td><b>${c.name}</b></td><td>${c.type}</td><td>${(c.els&&c.els.length?c.els:c.el?[c.el]:[]).join("/")}</td><td class="num">${c.rar||""}</td><td class="num">${c.cost??c.sc??""}</td><td class="num">${c.cri??""}</td><td class="num">${c.atk??""}</td><td class="num">${c.def??""}</td>${hasOwn?`<td class="num">${own(c)||""}</td>`:""}</tr>`).join("")}</tbody></table></div>`;
+ else if(mode==="table")g.innerHTML=`<div class="tbl-w"><table class="ct"><thead><tr><th></th><th>รหัส</th><th>ชื่อ</th><th>ประเภท</th><th>ธาตุ</th><th>Rarity</th><th>Cost</th><th>CRI</th><th>ATK</th><th>DEF</th>${hasOwn?"<th>มี</th>":""}</tr></thead><tbody>${list.map((c,n)=>`<tr data-n="${n}" tabindex="0"${hasOwn&&!own(c)?' class="miss"':""}><td>${c.img?`<img loading="lazy" src="${c.img}" alt="">`:""}</td><td>${c.deck}-${c.no}</td><td><b>${c.name}</b></td><td>${c.type}</td><td>${(c.els&&c.els.length?c.els:c.el?[c.el]:[]).join("/")}</td><td class="num">${c.rar||""}</td><td class="num">${c.cost??c.sc??""}</td><td class="num">${c.cri??""}</td><td class="num">${c.atk??""}</td><td class="num">${c.def??""}</td>${hasOwn?`<td class="num">${own(c)||""}</td>`:""}</tr>`).join("")}</tbody></table></div>`;
  else if(mode==="series"){let h="",last="";list.forEach((c,n)=>{if(c.deck!==last){last=c.deck;const d=DECKS[c.deck]||{},t=list.filter(x=>x.deck===c.deck),o=t.filter(x=>own(x)).length;h+=`<div class="gh"><span>${c.deck} ${d.name||""}</span><span class="bar"><i style="width:${Math.round(o/t.length*100)}%"></i></span><small>${hasOwn?`สะสมแล้ว ${o}/${t.length}`:t.length+" ใบ"}</small></div>`}h+=tile(c,n)});g.innerHTML=h}
  else g.innerHTML=list.map(tile).join("");
 }
@@ -219,9 +225,10 @@ function show(n){
  const st=c.type==="Unit"?`<div><small>Cost</small><b>${c.cost}</b></div><div><small>CRI</small><b>${c.cri}</b></div><div><small>ATK</small><b>${c.atk}</b></div><div><small>DEF</small><b>${c.def ?? c.defense ?? "-"}</b></div>`:(c.sc!=null?`<div><small>ค่า Element</small><b>${c.sc}</b></div>`:"");
  const ef=c.fx.length?c.fx.map(e=>`<p>${e[0]?`<span class="kw ${e[0].split(" ")[0]}">${e[0]}</span>`:""}${e[1]}</p>`).join(""):'<p style="color:var(--mut)">ไม่มีเอฟเฟกต์</p>';
  $("dlg").innerHTML=`<button class="x" onclick="closeM()" aria-label="ปิด">✕</button><div class="big">${pic(c)}</div><div><h2>${c.name}</h2><div class="code">${c.deck}-${c.no}/${d.total||"?"}</div><div class="tags"><span class="tag t-${c.type}">${c.type}</span>${c.sub?`<span class="tag">${c.sub}</span>`:""}<span class="tag gold">${c.deck} ${d.name||""}</span>${(c.els&&c.els.length?c.els:c.el?[c.el]:[]).map(e=>`<span class="tag" style="background:#fff;color:#111;border:2px solid ${(ELEMENTS[e]||{}).c||"#888"}">${ico(e)} ธาตุ${e}</span>`).join("")}${c.rar?`<span class="tag" style="background:#555">Rarity ${c.rar}</span>`:""}${c.rot?`<span class="tag" style="background:#555">Rotation ${c.rot}</span>`:""}</div>${st?`<div class="stats">${st}</div>`:""}${c.tribe?`<h3>เผ่า</h3><div class="tags"><span class="tag" style="background:#555">${c.tribe}</span></div>`:""}<h3>ผลหลัก</h3><div class="eff">${ef}</div>${c.fl?`<div class="fl">${c.fl}</div>`:""}<div class="meta">${c.code}${c.art?` · นักวาด: @${c.art}`:""}${c.rar?` · ความหายาก: ${c.rar}`:""}</div></div>`;
- $("modal").classList.add("open");
+ $("dlg").setAttribute("aria-label",c.name);
+ if(!$("modal").classList.contains("open")){opener=document.activeElement;$("modal").classList.add("open");const x=$("dlg").querySelector(".x");if(x)x.focus()}   // เปิดครั้งแรก: จำปุ่มที่เปิด + ย้ายโฟกัสเข้า (กด ‹ › ไม่ย้ายโฟกัส)
 }
-function closeM(){$("modal").classList.remove("open")}
+function closeM(){const m=$("modal");if(!m.classList.contains("open"))return;m.classList.remove("open");const t=document.querySelector('#grid [data-n="'+cur+'"]')||opener;opener=null;if(t&&t.isConnected)try{t.focus()}catch(e){}}
 
 async function boot(){
  try{
@@ -244,5 +251,5 @@ addEventListener("message",e=>{if(e.origin!==location.origin||!e.data)return;
 
 </script>
 <script src="/cards/mfilter.js?v=2"></script>
-<script src="/cards/deckbuilder.js?v=11"></script>
+<script src="/cards/deckbuilder.js?v=12"></script>
 </body></html>
