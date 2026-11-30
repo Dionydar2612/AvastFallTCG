@@ -111,3 +111,6 @@ body.shell{padding:0}
 }
 .site-chip:focus-visible,.site-me:focus-visible,.site-game:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .site-sw.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent)}
+
+/* Community navigation entry */
+.site-sw .community-nav{display:inline-flex;align-items:center;padding:0 14px;color:#d8b46a;font-weight:800;text-decoration:none;border-left:1px solid #254354;margin-left:6px;white-space:nowrap}.site-sw .community-nav:hover{color:#fff}@media(max-width:720px){.site-sw .community-nav{padding:0 8px;font-size:12px}}

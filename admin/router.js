@@ -25,6 +25,13 @@ router.get("/", async (req, res, next) => {
     res.sendFile(path.join(__dirname, "index.html"));
   } catch (e) { next(e); }
 });
+
+router.get("/community", async (req,res,next)=>{
+ try{const sess=await auth.getSession(req,res);if(!sess)return res.redirect(302,"/?next=/admin/community");if(sess.profile.role!=="admin")return res.status(403).type("html").send("Forbidden");res.sendFile(path.join(__dirname,"community.html"));}catch(e){next(e);}
+});
+router.get("/community.js", async(req,res,next)=>{
+ try{const sess=await auth.getSession(req,res);if(!sess)return res.status(401).end();if(sess.profile.role!=="admin")return res.status(403).end();res.type("application/javascript").sendFile(path.join(__dirname,"community.js"));}catch(e){next(e);}
+});
 router.get("/clip.js", (_req, res) => res.type("application/javascript").sendFile(path.join(__dirname, "clip.js")));
 
 const api = express.Router();
