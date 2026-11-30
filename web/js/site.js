@@ -46,6 +46,12 @@
   if (nameEl) nameEl.textContent = U.username || 'ผู้เล่น';
   if (avEl) avEl.textContent = String(U.username || '?').charAt(0).toUpperCase();
   if ($('menuName')) $('menuName').textContent = U.username || 'ผู้เล่น';
+  // Load the saved player identity so the header always reflects the editable profile.
+  fetch('/api/me/profile', { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error('profile unavailable'); return r.json(); }).then(function (j) {
+    var p = j.profile || {}, label = p.display_name || p.username || U.username || 'ผู้เล่น';
+    if (nameEl) nameEl.textContent = label; if ($('menuName')) $('menuName').textContent = label;
+    if (avEl) { avEl.textContent = ''; if (p.avatar_url) { var img = document.createElement('img'); img.src = p.avatar_url; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.onerror = function () { avEl.textContent = String(label).charAt(0).toUpperCase(); }; avEl.appendChild(img); } else avEl.textContent = String(label).charAt(0).toUpperCase(); }
+  }).catch(function () {});
   if ($('menuRole')) { $('menuRole').textContent = isAdmin ? 'แอดมิน' : 'ผู้เล่น'; $('menuRole').className = 'role' + (isAdmin ? ' admin' : ''); }
   var fmt = function (n) { return Number(n).toLocaleString('th-TH'); };
   var bump = function (el) { var c = el.closest('.site-chip'); if (!c || reduce) return; c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); };
