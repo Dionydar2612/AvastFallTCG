@@ -199,6 +199,14 @@ button.rar{border-color:#1b4aa8;color:#1b4aa8}
       <div class="row"><button type="button" id="pasteBtn">📋 อ่านจากคลิปบอร์ด</button><span id="pasteMsg" class="mut"></span></div>
       <textarea id="pasteArea" rows="2" placeholder="วางข้อมูลการ์ดที่นี่ (Ctrl+V)"></textarea>
     </div>
+    <div class="paste" id="cardOcrBox">
+      <b>🤖 AI CARD SCANNER (OCR)</b>
+      <p class="mut" style="margin:2px 0 8px">อัปโหลดภาพการ์ด JPG / PNG / WEBP (ไม่เกิน 8MB) ระบบจะอ่านข้อความและจัดโครงสร้างข้อมูลให้ตรวจทานก่อนนำลงฟอร์ม — จะไม่มีการบันทึกการ์ดในขั้นตอน OCR</p>
+      <div class="row"><input id="cardOcrFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" style="flex:1;min-width:220px"><button type="button" id="cardOcrRun" class="pri">อ่านข้อมูลการ์ดด้วย AI (OCR)</button></div>
+      <div id="cardOcrPreview"></div><div id="cardOcrStatus" aria-live="polite"></div>
+      <div id="cardOcrResult" hidden></div>
+      <button type="button" id="cardOcrApply" hidden>เติมข้อมูลลงฟอร์มนี้</button>
+    </div>
     <form id="singleForm">
       <h3>1) ข้อมูลหลัก</h3>
       <div class="map">
@@ -748,6 +756,38 @@ function fillElementSelects(extra=[]){
     sel.innerHTML=first+all.map(e=>`<option>${esc(e)}</option>`).join("");sel.value=cur}
 }
 function fillForm(vals){fillElementSelects([vals.element,vals.element2]);for(const k of SF_KEYS){const el=$("sf-"+k);if(el)el.value=vals[k]??""}}
+
+/* ---------- AI Card Scanner (server-side OCR; never saves) ---------- */
+let cardOcrData=null, cardOcrObjectUrl=null;
+const ocrEsc=s=>esc(String(s??"—"));
+$("cardOcrFile").addEventListener("change",()=>{
+  const f=$("cardOcrFile").files[0]; cardOcrData=null; $("cardOcrResult").hidden=true; $("cardOcrApply").hidden=true; $("cardOcrStatus").innerHTML="";
+  if(cardOcrObjectUrl)URL.revokeObjectURL(cardOcrObjectUrl); cardOcrObjectUrl=null;
+  if(!f){$("cardOcrPreview").innerHTML="";return}
+  if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>8*1024*1024){$("cardOcrPreview").innerHTML='<div class="msg bad">รองรับ JPG, PNG, WEBP และขนาดไม่เกิน 8MB เท่านั้น</div>';$("cardOcrFile").value="";return}
+  cardOcrObjectUrl=URL.createObjectURL(f);
+  $("cardOcrPreview").innerHTML=`<p><img src="${cardOcrObjectUrl}" alt="ตัวอย่างภาพการ์ด" style="max-width:220px;max-height:320px;object-fit:contain;border:2px solid var(--ink);border-radius:8px"><br><small class="mut">${ocrEsc(f.name)} · ${(f.size/1024).toFixed(0)} KB</small></p>`;
+});
+$("cardOcrRun").onclick=async()=>{
+  const f=$("cardOcrFile").files[0]; if(!f){$("cardOcrStatus").innerHTML='<div class="msg bad">กรุณาเลือกรูปการ์ดก่อน</div>';return}
+  const fd=new FormData();fd.append("image",f);const btn=$("cardOcrRun");btn.disabled=true;$("cardOcrApply").hidden=true;$("cardOcrResult").hidden=true;
+  $("cardOcrStatus").innerHTML='<div class="msg warn">กำลังอ่านภาพด้วย Typhoon OCR และให้ Gemini จัดโครงสร้างข้อมูล… อาจใช้เวลาสักครู่</div>';
+  try{
+    const result=await api("/cards/ocr",{method:"POST",body:fd}); cardOcrData=result.card;
+    const c=cardOcrData, rows=[ ["รหัส",[c.deck,c.no,c.variant].filter(Boolean).join("-")||"ไม่พบ"], ["ชื่อ",c.name], ["ประเภท",c.type], ["ประเภทย่อย",c.sub], ["ธาตุ",(c.elements?.length?c.elements:[c.element].filter(Boolean)).join(" / ")], ["ความหายาก",c.rarity], ["Rotation",c.rotation], ["นักวาด",c.artist], ["เผ่า",c.tribe], ["ค่าสถานะ",["cost","cri","atk","def","sc"].filter(k=>c[k]!==null).map(k=>k.toUpperCase()+": "+c[k]).join(" · ")], ["เอฟเฟกต์",(c.effects||[]).map((e,i)=>`${i+1}. ${e.keyword?`[${e.keyword}] `:""}${e.text}`).join("\n")], ["Flavor",c.flavor] ];
+    $("cardOcrResult").innerHTML=`<div class="msg ok"><b>ผลการอ่านข้อมูล — กรุณาตรวจสอบทุกช่องก่อนนำไปใช้</b><p>${rows.map(([k,v])=>`<b>${ocrEsc(k)}:</b> ${ocrEsc(v||"ไม่พบข้อมูล")}`).join("<br>")}</p>${result.candidateId?`<p><b>รหัสที่ตรวจพบ:</b> ${ocrEsc(result.candidateId)} ${result.duplicate?'<span class="st-bad">(รหัสนี้มีอยู่แล้ว)</span>':'<span class="st-ok">(ยังไม่พบรหัสซ้ำ)</span>'}</p>`:""}${c.elements?.length>2?'<p class="st-bad">คำเตือน: พบมากกว่า 2 ธาตุ แต่ฟอร์มการ์ดปัจจุบันรองรับสูงสุด 2 ธาตุ กรุณาตรวจสอบก่อนนำเข้า</p>':""}<details><summary>ข้อความ OCR ต้นฉบับ</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${ocrEsc(result.ocrText)}</pre></details></div>`;
+    $("cardOcrResult").hidden=false;$("cardOcrApply").hidden=false;$("cardOcrStatus").innerHTML="";
+  }catch(e){$("cardOcrStatus").innerHTML=`<div class="msg bad">อ่านข้อมูลไม่สำเร็จ: ${ocrEsc(e.message)}</div>`}
+  finally{btn.disabled=false}
+};
+$("cardOcrApply").onclick=()=>{
+  if(!cardOcrData)return;const c=cardOcrData;
+  const elements=c.elements?.length?c.elements:[c.element].filter(Boolean);
+  const vals={deck:c.deck||"",no:c.no||"",variant:c.variant||"",name:c.name||"",type:c.type||"",sub:c.sub||"",element:elements[0]||c.element||"",element2:elements[1]||"",tribe:c.tribe||"",rarity:c.rarity||"",rotation:c.rotation||"",artist:c.artist||"",cost:c.cost??"",cri:c.cri??"",atk:c.atk??"",def:c.def??"",sc:c.sc??"",flavor:c.flavor||""};
+  for(let i=1;i<=5;i++){const e=c.effects?.[i-1];vals[`effect${i}_keyword`]=e?.keyword||"";vals[`effect${i}_text`]=e?.text||""}
+  fillForm(vals);$("singleForm").dispatchEvent(new Event("input",{bubbles:true}));$("singleForm").dispatchEvent(new Event("change",{bubbles:true}));invalidateSingle();$("singlePreviewBox").innerHTML='<div class="msg warn">นำข้อมูลจาก AI ลงฟอร์มแล้ว โปรดตรวจสอบและแก้ไขทุกช่อง จากนั้นกด “ตรวจสอบข้อมูล” ตามขั้นตอนปกติก่อนบันทึก</div>';
+  $("singleForm").scrollIntoView({behavior:"smooth",block:"start"});
+};
 async function loadAll(){const j=await api("/cards");CARDS=j.data;DECKS=j.decks;ELEMENTS=j.elements||[];fillElementSelects();renderCards();renderDecks();renderNoImg()}
 function renderCards(){
   const q=$("cardQ").value.trim().toLowerCase(),noimg=$("noImgOnly").checked;

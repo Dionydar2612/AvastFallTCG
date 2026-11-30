@@ -45,6 +45,23 @@ api.use((req, res, next) => {
 });
 api.use(auth.sameOrigin);
 api.use(require("../lib/log").auditMutations);   // ทุกการแก้ไขของแอดมิน (การ์ด, ราคา, เหรียญ, สิทธิ์, นำเข้า, กู้คืน) ลง audit_logs
+
+// ---- AI Card Scanner: OCR + structured extraction (no persistence) ----
+const cardOcr = require("../lib/card-ocr");
+const ocrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: cardOcr.MAX_BYTES, files: 1 } });
+const ocrRateLimit = require("express-rate-limit")({ windowMs: 15 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: "ใช้งาน OCR บ่อยเกินไป กรุณารอ 15 นาที" } });
+api.post("/cards/ocr", ocrRateLimit, ocrUpload.single("image"), async (req, res) => {
+  try {
+    const { card, ocrText } = await cardOcr.scan(req.file);
+    const candidateId = card.deck && /^\d{1,4}$/.test(String(card.no || ""))
+      ? `${card.deck}-${String(card.no).padStart(3, "0")}${card.variant || ""}` : null;
+    const duplicate = candidateId ? S.raw.some(c => String(c.id).toLowerCase() === candidateId.toLowerCase()) : false;
+    res.set("Cache-Control", "no-store").json({ ok: true, card, ocrText, candidateId, duplicate });
+  } catch (error) {
+    const status = error.status || (error.name === "AbortError" ? 504 : 502);
+    res.status(status).json({ error: error.message || "ประมวลผล OCR ไม่สำเร็จ" });
+  }
+});
 api.use(me.adminRouter);                          // /users · /shop
 
 // ---- Storage source control: Local / Supabase (requires Supervision unlock) ----
