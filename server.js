@@ -14,6 +14,7 @@ const store = require("./lib/store");
 const supa = require("./lib/supa");
 const auth = require("./lib/auth");
 const me = require("./lib/me");
+const platform = require("./lib/platform");
 const updates = require("./lib/updates");
 const systemControl = require("./lib/system-control");
 const playtest = require("./lib/playtest");
@@ -71,6 +72,7 @@ const guestLogin = (_req, res) => res.type("html").send(readTxt("web/login.html"
 const guestBounce = (_req, res) => res.redirect(302, "/");
 app.get(["/", "/index.html"], async (req, res, next) => { try { const m=(await systemControl.get()).maintenance||{}; if(m.global||m.game) return res.status(503).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ปิดปรับปรุง</title><main style="font:16px sans-serif;max-width:600px;margin:15vh auto;padding:24px"><h1>กำลังปิดปรับปรุงระบบ</h1><p>${String((await systemControl.get()).messages?.[m.global?"global":"game"]||"AvastFall TCG จะกลับมาให้บริการเร็ว ๆ นี้").replace(/[<&>]/g, "")}</p><p><a href="/admin">Admin</a></p></main>`); return page("web/index.html", guestLogin)(req,res,next); } catch(e){ next(e); } });
 app.get(["/hub.html"], async (req, res, next) => { try { const m=(await systemControl.get()).maintenance||{}; if(m.global||m.game) return res.status(503).type("html").send("<!doctype html><meta charset=\"utf-8\"><h1>กำลังปิดปรับปรุงระบบ</h1><p>กรุณากลับมาใหม่ภายหลัง</p><a href=\"/admin\">Admin</a>"); return page("web/hub.html", guestBounce)(req,res,next); } catch(e){ next(e); } });
+app.get(["/player-center.html"], page("web/player-center.html", guestBounce));
 app.get(["/packs.html"], async (req, res, next) => { try { const m=(await systemControl.get()).maintenance||{}; if(m.global||m.game) return res.status(503).type("html").send("<!doctype html><meta charset=\"utf-8\"><h1>กำลังปิดปรับปรุงระบบ</h1><p>กรุณากลับมาใหม่ภายหลัง</p><a href=\"/admin\">Admin</a>"); return res.sendFile(path.join(__dirname, "web", "packs.html")); } catch { return res.status(503).send("Maintenance status unavailable"); } });
 app.get(["/cards", "/cards/", "/cards/index.html"], async (req, res, next) => {
   try { const c = await systemControl.get(); const m = c.maintenance || {}; if (m.global || m.cards) return res.status(503).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ปิดปรับปรุง</title><main style="font:16px sans-serif;max-width:600px;margin:15vh auto;padding:24px"><h1>Card List / Deckbuilder ปิดปรับปรุง</h1><p>${String(c.messages?.[m.global?"global":"cards"] || "กรุณากลับมาใหม่ภายหลัง").replace(/[<&>]/g, "")}</p><a href="/admin">Admin</a></main>`); return page("public/index.html", guestBounce)(req,res,next); } catch { return res.status(503).send("Maintenance status unavailable"); }
@@ -122,6 +124,7 @@ api.post("/presence", async (req, res) => {
   catch (e) { console.error("presence:", e.message); res.json({ ok: false }); }
 });
 api.use(me.router);                            // /api/me · /api/me/daily · /api/me/decks · /api/me/collection · /api/shop
+api.use(platform.router);                      // Player platform: profile, collection, social, history, leaderboard, missions, tournaments
 
 const withImageUrl = (req) => (c) => (c.image ? { ...c, imageUrl: /^https?:\/\//i.test(c.image) ? c.image : `${req.protocol}://${req.get("host")}${c.image}` } : c);
 
