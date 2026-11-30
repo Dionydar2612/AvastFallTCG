@@ -6,3 +6,18 @@
 .collection-feed{grid-template-columns:repeat(5,minmax(0,1fr))}.collection-card{cursor:default}.collection-card:hover{transform:none}.collection-card .deck-card-body{padding:10px}.collection-card p{margin:4px 0 0;color:var(--gold)}@media(max-width:900px){.collection-feed{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:650px){.collection-feed{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .profile-avatar-lg.frame-silver{border-color:#aab8c5}.profile-avatar-lg.frame-gold{border-color:#f0c75e;box-shadow:0 0 18px #d8b46a44}.profile-avatar-lg.frame-legendary{border-color:#a78bfa;box-shadow:0 0 18px #a78bfa55}
+
+/* Shared AvastFall primary navigation — match the Home shell */
+.community-page{padding:0}
+.community-site-bar{background:#25343a;border-bottom:1px solid rgba(255,255,255,.08);box-shadow:0 4px 18px rgba(24,39,43,.13);min-height:80px;gap:20px;padding:0 28px}
+.community-site-bar .site-brand{gap:12px;font-size:29px;letter-spacing:.01em}
+.community-site-bar .site-brand .lg{width:54px;height:66px}
+.community-site-bar .site-brand em{font-size:12px;border-width:3px;border-color:#ffc20e;color:#ffc20e;padding:4px 8px;border-radius:9px}
+.community-site-nav{flex:1;min-width:0;margin-right:0;align-items:stretch}
+.community-site-nav a.nav-link{display:inline-flex;align-items:center;justify-content:center;position:relative;z-index:1;padding:0 clamp(12px,2.1vw,28px);color:#a8bac4;text-decoration:none;font:800 27px/1 var(--f-lobby);font-style:italic;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;transition:color .2s}
+.community-site-nav a.nav-link:hover,.community-site-nav a.nav-link:focus-visible{color:#fff}
+.community-site-nav .community-nav{display:inline-flex;align-items:center;justify-content:center;margin:0 0 0 auto;padding:0 22px;border-left:1px solid #354a50;color:#d8b46a;font:700 20px/1.2 'Noto Sans Thai',sans-serif;text-decoration:none;white-space:nowrap}
+.community-site-nav .community-nav:hover,.community-site-nav .community-nav.active{color:#e6c779}
+.community-site-nav .community-nav:focus-visible{outline:3px solid #ffc20e;outline-offset:-5px}
+@media(max-width:1050px){.community-site-bar{padding:0 16px;gap:12px}.community-site-bar .site-brand{font-size:24px}.community-site-nav a.nav-link{font-size:22px;padding:0 12px}.community-site-nav .community-nav{font-size:17px;padding:0 14px}}
+@media(max-width:760px){.community-site-bar{min-height:0}.community-site-bar .site-brand{font-size:20px}.community-site-bar .site-brand .lg{width:42px;height:46px}.community-site-nav{margin:4px -16px 0;padding:0 8px;flex:1 1 100%;min-height:44px}.community-site-nav a.nav-link{font-size:17px;padding:0 10px}.community-site-nav .community-nav{font-size:13px;padding:0 10px;margin-left:8px}}

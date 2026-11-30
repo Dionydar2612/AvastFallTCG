@@ -250,11 +250,27 @@ begin
  if new.public_deck_id is not null then update public.public_decks set comments_count=(select coalesce(sum(p.comments_count),0) from public.community_posts p where p.public_deck_id=new.public_deck_id and p.status='published') where id=new.public_deck_id;end if;
  return new;
 end; $$;
+
+-- Backward-compatible function name for databases that may still have an older
+-- trigger referencing af_sync_deck_comment_count(). Keep it until legacy triggers
+-- have been removed; both names perform the same synchronization.
+create or replace function public.af_sync_deck_comment_count()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+ if tg_op='DELETE' then
+  if old.public_deck_id is not null then update public.public_decks set comments_count=(select coalesce(sum(p.comments_count),0) from public.community_posts p where p.public_deck_id=old.public_deck_id and p.status='published') where id=old.public_deck_id;end if;return old;
+ end if;
+ if old.public_deck_id is not null and old.public_deck_id is distinct from new.public_deck_id then update public.public_decks set comments_count=(select coalesce(sum(p.comments_count),0) from public.community_posts p where p.public_deck_id=old.public_deck_id and p.status='published') where id=old.public_deck_id;end if;
+ if new.public_deck_id is not null then update public.public_decks set comments_count=(select coalesce(sum(p.comments_count),0) from public.community_posts p where p.public_deck_id=new.public_deck_id and p.status='published') where id=new.public_deck_id;end if;
+ return new;
+end; $$;
 drop trigger if exists community_post_deck_comment_count_trigger on public.community_posts;
 create trigger community_post_deck_comment_count_trigger after insert or update or delete on public.community_posts
-for each row execute function public.af_sync_deck_comment_count();
-revoke all on function public.af_sync_deck_comment_count() from public,anon,authenticated;
+for each row execute function public.af_sync_deck_comment_count_from_post();
+revoke all on function public.af_sync_deck_comment_count_from_post() from public,anon,authenticated;
 
 alter table public.public_decks enable row level security;
 alter table public.deck_favorites enable row level security;
 grant all on public.public_decks,public.deck_favorites to service_role;
+
+revoke all on function public.af_sync_deck_comment_count() from public,anon,authenticated;
